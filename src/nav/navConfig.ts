@@ -34,6 +34,12 @@ export type NavItem = {
   matchPaths?: string[]
   /** When set, parent is expandable only (not its own page). */
   children?: NavChildItem[]
+  /**
+   * `nonApproverWithAllMonthlyAttendance` shows the item only for someone
+   * who is not an approver and holds the all-employee monthly report grant.
+   * Approvers already see the same page under Team Management.
+   */
+  visibleFor?: 'nonApproverWithAllMonthlyAttendance'
 }
 
 export type NavSection = {
@@ -61,6 +67,12 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       { label: 'File Leave', to: '/my-leave/file', icon: FilePlus2 },
       { label: 'Activity Log', to: '/my-leave/activity-log', icon: ScrollText },
+      {
+        label: 'Monthly Attendance Report',
+        to: '/team/reports/monthly-attendance',
+        icon: BarChart3,
+        visibleFor: 'nonApproverWithAllMonthlyAttendance',
+      },
     ],
   },
   {

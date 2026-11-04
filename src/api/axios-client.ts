@@ -1,4 +1,4 @@
-import axios, { AxiosError, type AxiosRequestConfig } from 'axios'
+import axios, { type AxiosRequestConfig } from 'axios'
 import { clearCookie } from '../utils/cookies'
 
 /**
@@ -56,6 +56,31 @@ function handleUnauthorized(payload: unknown): void {
   window.location.href = loginUrl
 }
 
+/**
+ * First Laravel validation string, then top-level `message`.
+ * Callers such as the file form read `errors.*` from `ApiError.body`.
+ */
+function messageFromPayload(payload: unknown, fallback: string): string {
+  if (payload && typeof payload === 'object') {
+    if ('errors' in payload) {
+      const errors = (payload as { errors: unknown }).errors
+      if (errors && typeof errors === 'object' && !Array.isArray(errors)) {
+        for (const msgs of Object.values(errors as Record<string, unknown>)) {
+          const list = Array.isArray(msgs) ? msgs : [msgs]
+          for (const msg of list) {
+            if (typeof msg === 'string' && msg.trim()) return msg.trim()
+          }
+        }
+      }
+    }
+    if ('message' in payload) {
+      const message = (payload as { message: unknown }).message
+      if (typeof message === 'string' && message.trim()) return message.trim()
+    }
+  }
+  return fallback
+}
+
 /** Laravel LengthAwarePaginator `meta` on resource collections. */
 export type PaginationMeta = {
   current_page: number
@@ -104,14 +129,24 @@ export const axiosClient = axios.create({
 axiosClient.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
-    if (error instanceof AxiosError) {
-      const status = error.response?.status ?? 0
-      const payload = error.response?.data ?? null
-      if (status === 401) {
-        handleUnauthorized(payload)
-      }
+    if (!axios.isAxiosError(error)) {
+      return Promise.reject(error)
     }
-    return Promise.reject(error)
+
+    const status = error.response?.status ?? 0
+    const payload = error.response?.data ?? null
+    if (status === 401) {
+      handleUnauthorized(payload)
+    }
+
+    const fallback =
+      typeof error.message === 'string' && error.message.trim()
+        ? error.message.trim()
+        : 'Request failed'
+
+    return Promise.reject(
+      new ApiError(status, messageFromPayload(payload, fallback), payload),
+    )
   },
 )
 

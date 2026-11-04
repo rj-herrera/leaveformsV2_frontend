@@ -1,7 +1,10 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { RedirectPresidentFromEmployee } from './auth/RedirectPresidentFromEmployee'
 import { RequireAuth } from './auth/RequireAuth'
-import { RequireCapability } from './auth/RequireCapability'
+import {
+  RequireCapability,
+  RequireMonthlyAttendanceAccess,
+} from './auth/RequireCapability'
 import { useAuth } from './auth/AuthContext'
 import { homePath } from './utils/homePath'
 import { AppLayout } from './layouts/AppLayout'
@@ -119,16 +122,19 @@ function App() {
               element={<UpcomingApprovedLeavesPage />}
             />
             <Route
-              path="team/reports/monthly-attendance"
-              element={<MonthlyAttendanceReportPage scope="team" />}
-            />
-            <Route
               path="team/leave-requests/:leaveRequestId/edit"
               element={<EditLeaveRequestPage />}
             />
             <Route
               path="team/leave-requests/:leaveRequestId"
               element={<LeaveRequestReviewPage />}
+            />
+          </Route>
+
+          <Route element={<RequireMonthlyAttendanceAccess />}>
+            <Route
+              path="team/reports/monthly-attendance"
+              element={<MonthlyAttendanceReportPage scope="team" />}
             />
           </Route>
 

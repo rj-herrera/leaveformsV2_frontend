@@ -31,10 +31,10 @@ export type LeaveLeadTimeResult = {
 }
 
 export const VL_NOTICE_SHORT_MESSAGE =
-  'Leave requests of 3 working days must be filed at least 7 calendar days before the leave start date.'
+  'Leave requests of 3 consecutive working days must be filed at least 7 calendar days before the leave start date.'
 
 export const VL_NOTICE_LONG_MESSAGE =
-  'Leave requests of 4 or more working days must be filed at least 30 calendar days before the leave start date.'
+  'Leave requests of 4 or more consecutive working days must be filed at least 30 calendar days before the leave start date.'
 
 export const LEAVE_LEAD_TIME_UNGATED: LeaveLeadTimeResult = {
   ok: true,

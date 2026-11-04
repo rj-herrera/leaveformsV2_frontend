@@ -1,3 +1,4 @@
+import axios from 'axios'
 import { ApiError } from '../api/axios-client'
 
 /** Field-mapped leave form errors from Laravel `errors` / top-level `message`. */
@@ -83,6 +84,49 @@ function looksDateRelated(message: string): boolean {
   )
 }
 
+/** Laravel JSON from an ApiError, or from the Axios `response.data` the form actually receives. */
+function responseBody(error: unknown): unknown {
+  if (error instanceof ApiError) return error.body
+
+  if (!error || typeof error !== 'object') return null
+
+  const record = error as {
+    name?: unknown
+    body?: unknown
+    response?: { data?: unknown }
+  }
+
+  if (record.name === 'ApiError' && 'body' in record) return record.body
+
+  if (axios.isAxiosError(error)) return error.response?.data ?? null
+
+  if (record.response && typeof record.response === 'object' && 'data' in record.response) {
+    return record.response.data
+  }
+
+  return null
+}
+
+function parsedBody(payload: unknown): unknown {
+  if (typeof payload !== 'string') return payload
+  const trimmed = payload.trim()
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return payload
+  try {
+    return JSON.parse(trimmed) as unknown
+  } catch {
+    return payload
+  }
+}
+
+function errorMessage(error: unknown): string | null {
+  if (error instanceof Error && error.message.trim()) return error.message.trim()
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message: unknown }).message
+    if (typeof message === 'string' && message.trim()) return message.trim()
+  }
+  return null
+}
+
 /**
  * Map a leave create/update failure onto form fields.
  * Date-related messages land in `dates` (show under the date pickers).
@@ -91,11 +135,7 @@ export function parseLeaveFormApiError(
   error: unknown,
   fallback = 'Unable to submit the leave request. Please try again.',
 ): LeaveFormApiErrors {
-  if (!(error instanceof ApiError)) {
-    return { ...EMPTY, form: fallback }
-  }
-
-  const body = error.body
+  const body = parsedBody(responseBody(error))
   if (body && typeof body === 'object' && 'errors' in body) {
     const raw = (body as { errors: unknown }).errors
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
@@ -150,10 +190,15 @@ export function parseLeaveFormApiError(
     }
   }
 
-  const message =
-    typeof error.message === 'string' && error.message.trim().length > 0
-      ? error.message.trim()
-      : fallback
+  const laravelMessage =
+    body &&
+    typeof body === 'object' &&
+    'message' in body &&
+    typeof (body as { message: unknown }).message === 'string'
+      ? (body as { message: string }).message.trim()
+      : ''
+
+  const message = laravelMessage || errorMessage(error) || fallback
 
   if (looksDateRelated(message)) {
     return { ...EMPTY, dates: message }

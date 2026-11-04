@@ -19,3 +19,14 @@ export function RequireCapability({
 
   return <Outlet />
 }
+
+/** Team monthly report: approvers, or anyone granted all-employee access. */
+export function RequireMonthlyAttendanceAccess() {
+  const { user } = useAuth()
+
+  if (user.roles.approver || user.canViewAllMonthlyAttendance) {
+    return <Outlet />
+  }
+
+  return <Navigate to={homePath(user.isPresident)} replace />
+}

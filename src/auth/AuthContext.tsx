@@ -36,6 +36,8 @@ export type AuthUser = {
   picGroups: MeGroupRef[]
   /** From `/me` `role.is_president`. */
   isPresident: boolean
+  /** From `/me` `role.can_view_all_monthly_attendance`. */
+  canViewAllMonthlyAttendance: boolean
   /** Employee access is always true for authenticated users */
   roles: {
     employee: true
@@ -74,6 +76,7 @@ const FALLBACK_USER: AuthUser = {
   dateHired: null,
   picGroups: [],
   isPresident: false,
+  canViewAllMonthlyAttendance: false,
   roles: { employee: true, approver: false, admin: false },
   group: { id: 0, name: '', abbreviation: '' },
   designation: { id: 0, name: '', acronym: '' },
@@ -100,6 +103,7 @@ function mapMeToAuthUser(me: MeResponse): AuthUser {
     dateHired: me.date_hired,
     picGroups: me.role.pic_groups ?? [],
     isPresident: me.role.is_president === true,
+    canViewAllMonthlyAttendance: me.role.can_view_all_monthly_attendance === true,
     roles: rolesFromMe(me),
     group: me.group ?? { id: 0, name: null, abbreviation: null },
     designation: me.designation ?? { id: 0, name: '', acronym: '' },

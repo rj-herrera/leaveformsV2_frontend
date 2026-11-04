@@ -1,9 +1,9 @@
 import { apiGetData, apiGetList } from './axios-client'
 import type { ListMonthlyAttendanceParams } from './adminMonthlyAttendance'
-import type { AdminEmployeeRef, MonthlyAttendanceReport } from './types'
+import type { AdminEmployeeRef, LeaveOrgRef, MonthlyAttendanceReport } from './types'
 
 export type ListTeamMonthlyAttendanceEmployeesParams = {
-  /** Omit for every employee in the viewer's scope. Ignored for the president. */
+  /** Omit for every employee in the viewer's scope. Ignored for the president without the all-employee grant. */
   group_id?: number
 }
 
@@ -41,6 +41,14 @@ export async function listTeamMonthlyAttendanceEmployees(
   const { data } = await apiGetList<AdminEmployeeRef>(
     '/team/reports/monthly-attendance/employees',
     { params: Object.keys(query).length > 0 ? query : undefined },
+  )
+  return data
+}
+
+/** GET /team/reports/monthly-attendance/groups — every group for the all-employee grant. */
+export async function listTeamMonthlyAttendanceGroups(): Promise<LeaveOrgRef[]> {
+  const { data } = await apiGetList<LeaveOrgRef>(
+    '/team/reports/monthly-attendance/groups',
   )
   return data
 }

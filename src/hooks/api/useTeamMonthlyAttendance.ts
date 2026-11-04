@@ -3,6 +3,7 @@ import type { ListMonthlyAttendanceParams } from '../../api/adminMonthlyAttendan
 import {
   getTeamMonthlyAttendanceReport,
   listTeamMonthlyAttendanceEmployees,
+  listTeamMonthlyAttendanceGroups,
   type ListTeamMonthlyAttendanceEmployeesParams,
 } from '../../api/teamMonthlyAttendance'
 import { swrKeys } from './swrKeys'
@@ -30,5 +31,13 @@ export function useTeamMonthlyAttendanceEmployees(
   return useSWR(
     params == null ? null : swrKeys.teamMonthlyAttendanceEmployees(params),
     params == null ? null : () => listTeamMonthlyAttendanceEmployees(params),
+  )
+}
+
+/** Every group for a viewer who holds the all-employee monthly report grant. */
+export function useTeamMonthlyAttendanceGroups(enabled: boolean) {
+  return useSWR(
+    enabled ? swrKeys.teamMonthlyAttendanceGroups() : null,
+    listTeamMonthlyAttendanceGroups,
   )
 }

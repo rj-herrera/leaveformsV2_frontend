@@ -22,6 +22,7 @@ import { useAdminMonthlyAttendance } from '../../hooks/api/useAdminMonthlyAttend
 import {
   useTeamMonthlyAttendance,
   useTeamMonthlyAttendanceEmployees,
+  useTeamMonthlyAttendanceGroups,
 } from '../../hooks/api/useTeamMonthlyAttendance'
 import { downloadMonthlyAttendanceExcel } from '../../utils/exportMonthlyAttendanceExcel'
 import { monthValue } from '../../utils/teamCalendarGrid'
@@ -148,12 +149,13 @@ function resolvedCell(
 export function MonthlyAttendanceReportPage({
   scope = 'admin',
 }: {
-  /** `team` limits the report to the viewer's designated groups, or all P4s for the president. */
+  /** `team` is the viewer's groups, all P4s for the president, or every active employee when granted. */
   scope?: 'admin' | 'team'
 }) {
   const { user } = useAuth()
   const isTeam = scope === 'team'
-  const isPresidentView = isTeam && user.isPresident
+  const canViewAllEmployees = isTeam && user.canViewAllMonthlyAttendance
+  const isPresidentView = isTeam && user.isPresident && !canViewAllEmployees
   const [monthYear, setMonthYear] = useState(currentMonthValue)
   const [cutOff, setCutOff] = useState<MonthlyAttendanceCutOff>('monthly')
   const [groupFilter, setGroupFilter] = useState<GroupFilter>('ALL')
@@ -169,6 +171,9 @@ export function MonthlyAttendanceReportPage({
       : undefined
 
   const { data: adminGroups } = useAdminGroups(!isTeam)
+  const { data: allEmployeeGroups } = useTeamMonthlyAttendanceGroups(
+    canViewAllEmployees,
+  )
   const {
     data: adminEmployees,
     error: adminEmployeesError,
@@ -188,7 +193,11 @@ export function MonthlyAttendanceReportPage({
   const employeesLoading = isTeam ? teamEmployeesLoading : adminEmployeesLoading
 
   const groupOptions = useMemo(() => {
-    const groups = isTeam ? user.picGroups : (adminGroups ?? [])
+    const groups = canViewAllEmployees
+      ? (allEmployeeGroups ?? [])
+      : isTeam
+        ? user.picGroups
+        : (adminGroups ?? [])
     return [
       { value: 'ALL' as const, label: 'All Groups' },
       ...groups.map((group) => ({
@@ -196,7 +205,13 @@ export function MonthlyAttendanceReportPage({
         label: groupOptionLabel(group),
       })),
     ]
-  }, [adminGroups, isTeam, user.picGroups])
+  }, [
+    adminGroups,
+    allEmployeeGroups,
+    canViewAllEmployees,
+    isTeam,
+    user.picGroups,
+  ])
 
   const employeeOptions = useMemo(
     () =>
@@ -347,7 +362,10 @@ export function MonthlyAttendanceReportPage({
               </Button>
             </div>
           </div>
-          {isTeam && !isPresidentView && user.picGroups.length === 0 ? (
+          {isTeam &&
+          !isPresidentView &&
+          !canViewAllEmployees &&
+          user.picGroups.length === 0 ? (
             <p className="mt-2 text-body text-text-gray">
               You are not assigned to any groups.
             </p>

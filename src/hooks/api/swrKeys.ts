@@ -216,6 +216,9 @@ export const swrKeys = {
     params?: ListTeamMonthlyAttendanceEmployeesParams,
   ) => ['team-monthly-attendance-employees', params?.group_id ?? null] as const,
 
+  teamMonthlyAttendanceGroups: () =>
+    ['team-monthly-attendance-groups'] as const,
+
   adminLeaveMonetizationCandidates: (year: number) =>
     ['admin-leave-monetization-candidates', year] as const,
 

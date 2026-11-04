@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { matchPath, NavLink, useLocation } from 'react-router-dom'
-import { useAuth } from '../auth/AuthContext'
+import { useAuth, type AuthUser } from '../auth/AuthContext'
 import { NAV_SECTIONS, type NavChildItem, type NavItem } from '../nav/navConfig'
 import { userInitials } from '../utils/userDisplay'
 
 const COLLAPSED_ICON_BUTTON =
   'inline-flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors'
+
+function visibleNavItems(items: NavItem[], user: AuthUser): NavItem[] {
+  return items.filter((item) => {
+    if (item.visibleFor === 'nonApproverWithAllMonthlyAttendance') {
+      return user.canViewAllMonthlyAttendance && !user.roles.approver
+    }
+    return true
+  })
+}
 
 function canAccessSection(
   requires: 'employee' | 'approver' | 'admin',
@@ -401,7 +410,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
                 collapsed ? 'items-center gap-1.5' : 'gap-1.5',
               ].join(' ')}
             >
-              {section.items.map((item) => (
+              {visibleNavItems(section.items, user).map((item) => (
                 <NavItemLink key={item.to} item={item} collapsed={collapsed} />
               ))}
             </ul>

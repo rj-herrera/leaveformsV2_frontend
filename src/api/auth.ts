@@ -18,6 +18,8 @@ export type MeRole = {
   approval_level: number | null
   is_president: boolean
   is_admin: boolean
+  /** True when `user_permissions` includes the all-employee monthly report grant. */
+  can_view_all_monthly_attendance: boolean
   pic_groups: MeGroupRef[]
 }
 
