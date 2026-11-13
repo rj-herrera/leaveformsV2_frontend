@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Home } from 'lucide-react'
 import { matchPath, NavLink, useLocation } from 'react-router-dom'
 import { useAuth, type AuthUser } from '../auth/AuthContext'
 import { NAV_SECTIONS, type NavChildItem, type NavItem } from '../nav/navConfig'
-import { userInitials } from '../utils/userDisplay'
 
 const COLLAPSED_ICON_BUTTON =
   'inline-flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors'
@@ -334,28 +333,8 @@ function SectionLabel({
   )
 }
 
-function SidebarUserAvatar({
-  initials,
-  tooltip,
-}: {
-  initials: string
-  tooltip?: string
-}) {
-  return (
-    <span
-      className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-body font-semibold text-primary"
-      title={tooltip}
-      aria-label={tooltip}
-      aria-hidden={tooltip ? undefined : true}
-    >
-      {initials || '—'}
-    </span>
-  )
-}
-
 export function Sidebar({ collapsed }: { collapsed: boolean }) {
   const { user } = useAuth()
-  const initials = userInitials(user.firstName, user.lastName)
 
   const visibleSections = NAV_SECTIONS.filter((section) => {
     if (section.id === 'employee' && user.isPresident) return false
@@ -418,27 +397,27 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         ))}
       </nav>
 
-      {collapsed ? (
-        <div className="flex shrink-0 flex-col items-center gap-2 border-t border-white/15 p-2">
-          <SidebarUserAvatar
-            initials={initials}
-          />
-        </div>
-      ) : (
-        <div className="shrink-0 border-t border-white/15 px-3 py-3">
-          <div className="flex flex-col gap-3 px-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <SidebarUserAvatar initials={initials} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-small font-medium text-white">
-                  {user.name}
-                </p>
-                <p className="truncate text-small text-white/70">{user.group.abbreviation} • {user.designation.acronym}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <div
+        className={[
+          'shrink-0 border-t border-white/15',
+          collapsed ? 'flex justify-center p-2' : 'px-3 py-3',
+        ].join(' ')}
+      >
+        <a
+          href="/"
+          title={collapsed ? 'Home' : undefined}
+          aria-label={collapsed ? 'Home' : undefined}
+          className={[
+            collapsed
+              ? COLLAPSED_ICON_BUTTON
+              : 'flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-body transition-colors',
+            'text-white/90 hover:bg-white/25',
+          ].join(' ')}
+        >
+          <Home className="size-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+          {!collapsed ? <span>Home</span> : null}
+        </a>
+      </div>
     </aside>
   )
 }
