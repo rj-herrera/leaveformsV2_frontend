@@ -13,6 +13,7 @@ type TextFieldProps = {
   readOnly?: boolean
   disabled?: boolean
   type?: 'text' | 'email' | 'number'
+  step?: string
   placeholder?: string
   name?: string
   id?: string
@@ -26,6 +27,7 @@ export function TextField({
   readOnly = false,
   disabled = false,
   type = 'text',
+  step,
   placeholder,
   name,
   id,
@@ -49,6 +51,7 @@ export function TextField({
           id={inputId}
           name={name}
           type={type}
+          step={type === 'number' ? step : undefined}
           value={value}
           readOnly={readOnly}
           disabled={disabled}
