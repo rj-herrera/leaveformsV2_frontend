@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Download } from 'lucide-react'
 import { ApiError } from '../../api/axios-client'
 import { useAuth } from '../../auth/AuthContext'
@@ -9,8 +9,11 @@ import type {
   MonthlyAttendanceDateColumn,
   MonthlyAttendanceReport,
 } from '../../api/types'
+import { CalendarLeaveTooltip } from '../../components/leave/CalendarLeaveTooltip'
+import { QuarterlyLeaveSummary } from '../../components/reports/QuarterlyLeaveSummary'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { ListTabButton } from '../../components/ui/ListTabButton'
 import { EmployeeMultiSelect } from '../../components/ui/EmployeeMultiSelect'
 import { FilterSelect } from '../../components/ui/FilterSelect'
 import { MonthYearPickerField } from '../../components/ui/form/MonthYearPickerField'
@@ -25,9 +28,14 @@ import {
   useTeamMonthlyAttendanceGroups,
 } from '../../hooks/api/useTeamMonthlyAttendance'
 import { downloadMonthlyAttendanceExcel } from '../../utils/exportMonthlyAttendanceExcel'
+import {
+  formatQuarterPeriod,
+  type CalendarQuarter,
+} from '../../utils/quarterlyLeaveSummary'
 import { monthValue } from '../../utils/teamCalendarGrid'
 
 type GroupFilter = 'ALL' | string
+type ReportTab = 'monthly' | 'quarterly'
 
 /** All filter controls share this exact height so the row is visually even. */
 const FILTER_CONTROL_H = 'h-[2.375rem]'
@@ -162,6 +170,24 @@ export function MonthlyAttendanceReportPage({
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<string[]>([])
   const [actionNotice, setActionNotice] = useState('')
   const [exporting, setExporting] = useState(false)
+  const [reportTab, setReportTab] = useState<ReportTab>('monthly')
+  const [quarterlyPeriod, setQuarterlyPeriod] = useState<{
+    year: number
+    quarter: CalendarQuarter
+  }>(() => ({
+    year: new Date().getFullYear(),
+    quarter: (Math.floor(new Date().getMonth() / 3) + 1) as CalendarQuarter,
+  }))
+  const handleQuarterlyPeriod = useCallback(
+    (period: { year: number; quarter: CalendarQuarter }) => {
+      setQuarterlyPeriod((current) =>
+        current.year === period.year && current.quarter === period.quarter
+          ? current
+          : period,
+      )
+    },
+    [],
+  )
 
   const groupId =
     !isPresidentView &&
@@ -293,22 +319,64 @@ export function MonthlyAttendanceReportPage({
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
       <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-h1 text-text-black">Monthly Attendance Report</h1>
+        <h1 className="text-h1 text-text-black">Leave Summary Report</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="primary"
-            disabled={!showReport}
-            loading={exporting}
-            loadingText="Exporting…"
-            onClick={() => void handleExportExcel()}
-          >
-            <Download className="size-4" aria-hidden="true" />
-            Export Excel
-          </Button>
+          {reportTab === 'quarterly' ? (
+            <CalendarLeaveTooltip
+              placement="bottom"
+              lines={[
+                {
+                  icon: 'date',
+                  wrap: true,
+                  label: `${formatQuarterPeriod(quarterlyPeriod.year, quarterlyPeriod.quarter)} will be downloaded`,
+                },
+              ]}
+            >
+              <Button
+                variant="primary"
+                disabled
+                className="pointer-events-none"
+              >
+                <Download className="size-4" aria-hidden="true" />
+                Export Quarterly Report
+              </Button>
+            </CalendarLeaveTooltip>
+          ) : (
+            <Button
+              variant="primary"
+              disabled={!showReport}
+              loading={exporting}
+              loadingText="Exporting…"
+              onClick={() => void handleExportExcel()}
+            >
+              <Download className="size-4" aria-hidden="true" />
+              Export Monthly Report
+            </Button>
+          )}
         </div>
       </div>
 
-      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+      <div className="flex shrink-0 gap-6 border-b border-border">
+        <ListTabButton
+          active={reportTab === 'monthly'}
+          onClick={() => setReportTab('monthly')}
+          label="Monthly"
+        />
+        <ListTabButton
+          active={reportTab === 'quarterly'}
+          onClick={() => setReportTab('quarterly')}
+          label="Quarterly"
+        />
+      </div>
+
+      <section
+        className={
+          reportTab === 'monthly'
+            ? 'flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface'
+            : 'hidden'
+        }
+        aria-hidden={reportTab !== 'monthly'}
+      >
         <div className="relative z-40 shrink-0 border-b border-border px-5 py-4">
           <div className="flex flex-wrap items-end gap-3">
             <MonthYearPickerField
@@ -391,6 +459,13 @@ export function MonthlyAttendanceReportPage({
           reportLoading={reportParams != null && reportLoading && !report}
         />
       </section>
+
+      {reportTab === 'quarterly' ? (
+        <QuarterlyLeaveSummary
+          audience={!isTeam || canViewAllEmployees ? 'admin' : 'team'}
+          onPeriodChange={handleQuarterlyPeriod}
+        />
+      ) : null}
     </div>
   )
 }

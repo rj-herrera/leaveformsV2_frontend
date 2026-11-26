@@ -68,7 +68,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: 'File Leave', to: '/my-leave/file', icon: FilePlus2 },
       { label: 'Activity Log', to: '/my-leave/activity-log', icon: ScrollText },
       {
-        label: 'Monthly Attendance Report',
+        label: 'Leave Summary Report',
         to: '/team/reports/monthly-attendance',
         icon: BarChart3,
         visibleFor: 'nonApproverWithAllMonthlyAttendance',
@@ -101,7 +101,7 @@ export const NAV_SECTIONS: NavSection[] = [
         matchPaths: ['/team/leave-calendar/*'],
       },
       {
-        label: 'Monthly Attendance Report',
+        label: 'Leave Summary Report',
         to: '/team/reports/monthly-attendance',
         icon: BarChart3,
       },
@@ -137,7 +137,7 @@ export const NAV_SECTIONS: NavSection[] = [
         matchPaths: ['/admin/reports/*'],
         children: [
           {
-            label: 'Monthly Attendance Report',
+            label: 'Leave Summary Report',
             to: '/admin/reports/monthly-attendance',
           },
           {

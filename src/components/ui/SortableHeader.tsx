@@ -17,7 +17,7 @@ export function SortableHeader({
 }) {
   return (
     <div
-      className={`flex items-center gap-1.5 ${align === 'center' ? 'justify-center' : ''}`}
+      className={`flex items-center gap-1.5 ${align === 'center' ? 'w-full justify-center' : ''}`}
     >
       <span>{label}</span>
       <button
