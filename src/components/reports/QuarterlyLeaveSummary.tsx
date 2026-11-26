@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarLeaveTooltip } from '../leave/CalendarLeaveTooltip'
+import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { FilterSelect } from '../ui/FilterSelect'
 import { fieldLabelClassName } from '../ui/form/fieldStyles'
@@ -22,13 +23,17 @@ import {
   formatLeaveDays,
   formatSampleLeaveDates,
   getLeaveUsageStatus,
+  isQuarterAvailable,
   matchesLeaveUsageFilter,
+  quarterOfMonth,
+  quarterSelectLabel,
   quarterlyExcess,
-  quarterlyMonthDays,
-  quarterlyTotal,
+  quarterlyReportedUsage,
+  reportingToday,
   type CalendarQuarter,
   type LeaveUsageFilter,
   type LeaveUsageStatus,
+  type ReportingDate,
 } from '../../utils/quarterlyLeaveSummary'
 
 type QuarterlyAudience = 'admin' | 'team'
@@ -54,12 +59,7 @@ const MONTH_SHORT = [
   'Dec',
 ] as const
 
-const QUARTER_OPTIONS: { value: `${CalendarQuarter}`; label: string }[] = [
-  { value: '1', label: 'Q1 — January to March' },
-  { value: '2', label: 'Q2 — April to June' },
-  { value: '3', label: 'Q3 — July to September' },
-  { value: '4', label: 'Q4 — October to December' },
-]
+const QUARTERS: readonly CalendarQuarter[] = [1, 2, 3, 4]
 
 const STATUS_CLASS: Record<LeaveUsageStatus, string> = {
   'Within Limit': 'bg-status-approved/10 text-status-approved',
@@ -73,14 +73,23 @@ const ROW_HIGHLIGHT: Partial<Record<LeaveUsageStatus, string>> = {
 }
 
 type QuarterlyRow = QuarterlyLeaveSummaryMock & {
-  months: [number, number, number]
+  /** `null` is a month that has not started. */
+  months: [number | null, number | null, number | null]
   total: number
   excess: number
   status: LeaveUsageStatus
 }
 
-function currentQuarter(): CalendarQuarter {
-  return (Math.floor(new Date().getMonth() / 3) + 1) as CalendarQuarter
+function reportingYears(
+  records: readonly QuarterlyLeaveSummaryMock[],
+  today: ReportingDate,
+): number[] {
+  return yearsIn(records).filter((year) => year <= today.year)
+}
+
+function defaultYear(years: readonly number[], today: ReportingDate): number {
+  if (years.includes(today.year)) return today.year
+  return years[0] ?? today.year
 }
 
 function recordsForAudience(
@@ -92,12 +101,6 @@ function recordsForAudience(
 
 function yearsIn(records: readonly QuarterlyLeaveSummaryMock[]): number[] {
   return [...new Set(records.map((row) => row.year))].sort((a, b) => b - a)
-}
-
-function defaultYear(years: readonly number[]): number {
-  const current = new Date().getFullYear()
-  if (years.includes(current)) return current
-  return years[0] ?? current
 }
 
 function SummaryCard({
@@ -126,10 +129,24 @@ export function QuarterlyLeaveSummary({
   /** Reports the year and quarter currently selected for export. */
   onPeriodChange?: (period: { year: number; quarter: CalendarQuarter }) => void
 }) {
+  const today = useMemo(() => reportingToday(), [])
   const scopedRecords = useMemo(() => recordsForAudience(audience), [audience])
-  const years = useMemo(() => yearsIn(scopedRecords), [scopedRecords])
-  const [year, setYear] = useState(() => defaultYear(yearsIn(recordsForAudience(audience))))
-  const [quarter, setQuarter] = useState<CalendarQuarter>(currentQuarter)
+  const years = useMemo(
+    () => reportingYears(scopedRecords, today),
+    [scopedRecords, today],
+  )
+  const [year, setYear] = useState(() =>
+    defaultYear(reportingYears(recordsForAudience(audience), reportingToday()), reportingToday()),
+  )
+  const [quarter, setQuarter] = useState<CalendarQuarter>(() =>
+    quarterOfMonth(reportingToday().month),
+  )
+
+  useEffect(() => {
+    if (!isQuarterAvailable(year, quarter, today)) {
+      setQuarter(quarterOfMonth(today.month))
+    }
+  }, [quarter, today, year])
 
   useEffect(() => {
     onPeriodChange?.({ year, quarter })
@@ -157,16 +174,21 @@ export function QuarterlyLeaveSummary({
           (groupFilter === 'ALL' || row.group === groupFilter),
       )
       .map((row) => {
-        const total = quarterlyTotal(row.monthlyLeaveUsage, quarter)
+        const reported = quarterlyReportedUsage(
+          row.monthlyLeaveUsage,
+          year,
+          quarter,
+          today,
+        )
         return {
           ...row,
-          months: quarterlyMonthDays(row.monthlyLeaveUsage, quarter),
-          total,
-          excess: quarterlyExcess(total),
-          status: getLeaveUsageStatus(total),
+          months: reported.months,
+          total: reported.total,
+          excess: quarterlyExcess(reported.total),
+          status: getLeaveUsageStatus(reported.total),
         }
       })
-  }, [groupFilter, quarter, scopedRecords, year])
+  }, [groupFilter, quarter, scopedRecords, today, year])
 
   const summary = useMemo(
     () => ({
@@ -200,6 +222,17 @@ export function QuarterlyLeaveSummary({
   }, [periodRows, sortDirection, sortKey, usageFilter])
 
   const monthNumbers = QUARTER_MONTHS[quarter]
+  const quarterOptions = QUARTERS.map((item) => {
+    const available = isQuarterAvailable(year, item, today)
+    return {
+      value: String(item) as `${CalendarQuarter}`,
+      label: quarterSelectLabel(item, available),
+      disabled: !available,
+    }
+  })
+  const hasFutureQuarters = quarterOptions.some((option) => option.disabled)
+  const quarterInProgress =
+    year === today.year && quarter === quarterOfMonth(today.month)
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
@@ -210,10 +243,21 @@ export function QuarterlyLeaveSummary({
     setSortDirection('asc')
   }
 
+  function handleReset() {
+    setYear(defaultYear(years, today))
+    setQuarter(quarterOfMonth(today.month))
+    setGroupFilter('ALL')
+    setUsageFilter('all')
+  }
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
-      <section className="shrink-0 rounded-lg border border-border bg-surface px-5 py-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className={TABLE_AVAILABLE_SLOT}>
+      <section
+        className={`${TABLE_CONTENT_SECTION} rounded-lg border border-border bg-surface`}
+      >
+        <div className="shrink-0 border-b border-border px-5 py-4">
+        <div className="flex flex-wrap items-end gap-3">
+        <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div className="min-w-0">
             <span className={fieldLabelClassName}>Year</span>
             <FilterSelect
@@ -233,7 +277,7 @@ export function QuarterlyLeaveSummary({
               label="Quarter"
               value={String(quarter) as `${CalendarQuarter}`}
               onChange={(value) => setQuarter(Number(value) as CalendarQuarter)}
-              options={QUARTER_OPTIONS}
+              options={quarterOptions}
               selectHeight={FILTER_CONTROL_H}
             />
           </div>
@@ -261,9 +305,18 @@ export function QuarterlyLeaveSummary({
             />
           </div>
         </div>
-      </section>
+        <Button variant="secondary" onClick={handleReset}>
+          Reset
+        </Button>
+        </div>
+        {hasFutureQuarters ? (
+          <p className="mt-3 text-small text-text-gray">
+            Future quarters become available when their reporting period begins.
+          </p>
+        ) : null}
+        </div>
 
-      <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid shrink-0 grid-cols-2 gap-3 border-b border-border px-5 py-4 lg:grid-cols-4">
         <SummaryCard
           label="Total Employees"
           value={summary.total}
@@ -284,15 +337,18 @@ export function QuarterlyLeaveSummary({
           value={summary.memo}
           valueClassName="text-status-rejected"
         />
-      </div>
+        </div>
 
-      <div className={TABLE_AVAILABLE_SLOT}>
-        <section
-          className={`${TABLE_CONTENT_SECTION} rounded-lg border border-border bg-surface`}
-        >
-          <div className="flex shrink-0 border-b border-border px-5 py-4">
+        <div className="shrink-0 border-b border-border px-5 py-4">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-h2 text-text-black">Quarterly Leave Usage</h2>
+            {quarterInProgress ? (
+              <span className="inline-flex rounded-full bg-primary/10 px-2.5 py-0.5 text-small font-semibold text-primary">
+                In Progress
+              </span>
+            ) : null}
           </div>
+        </div>
 
           {tableRows.length === 0 ? (
             <EmptyState
@@ -375,13 +431,16 @@ export function QuarterlyLeaveSummary({
                       {row.employeeName}
                     </td>
                     {row.months.map((days, index) => {
-                      const value = <span>{formatLeaveDays(days)}</span>
+                      const started = days !== null
+                      const value = (
+                        <span>{started ? formatLeaveDays(days) : '—'}</span>
+                      )
                       return (
                         <td
                           key={`${row.employeeId}-${monthNumbers[index]}`}
-                          className={`${BODY_CELL} px-3 text-center text-body text-text-black`}
+                          className={`${BODY_CELL} px-3 text-center text-body ${started ? 'text-text-black' : 'text-text-gray'}`}
                         >
-                          {days > 0 ? (
+                          {started && days > 0 ? (
                             <CalendarLeaveTooltip
                               triggerClassName="w-full text-center"
                               lines={formatSampleLeaveDates(
@@ -410,7 +469,7 @@ export function QuarterlyLeaveSummary({
                       {formatLeaveDays(row.total)}
                     </td>
                     <td
-                      className={`${BODY_CELL} px-3 text-center text-body text-text-black`}
+                      className={`${BODY_CELL} px-3 text-center text-body ${row.excess >= 1 ? 'font-semibold text-status-rejected' : 'text-text-black'}`}
                     >
                       {formatLeaveDays(row.excess)}
                     </td>
@@ -427,8 +486,7 @@ export function QuarterlyLeaveSummary({
             </table>
             </div>
           )}
-        </section>
-      </div>
+      </section>
     </div>
   )
 }

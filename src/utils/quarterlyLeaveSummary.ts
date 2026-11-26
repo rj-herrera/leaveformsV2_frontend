@@ -24,6 +24,75 @@ const QUARTER_RANGE: Record<CalendarQuarter, string> = {
   4: 'October to December',
 }
 
+const QUARTER_OPENS: Record<CalendarQuarter, string> = {
+  1: 'January 1',
+  2: 'April 1',
+  3: 'July 1',
+  4: 'October 1',
+}
+
+/** Reporting calendar used by leave dates in this app. */
+export const REPORTING_TIME_ZONE = 'Asia/Manila'
+
+export type ReportingDate = {
+  year: number
+  month: number
+  day: number
+}
+
+/** Calendar date in the reporting timezone. Defaults to the current instant. */
+export function reportingToday(now: Date = new Date()): ReportingDate {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: REPORTING_TIME_ZONE,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(now)
+  const read = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value)
+
+  return { year: read('year'), month: read('month'), day: read('day') }
+}
+
+export function quarterOfMonth(month: number): CalendarQuarter {
+  return (Math.floor((month - 1) / 3) + 1) as CalendarQuarter
+}
+
+/** Completed quarters and the current quarter. Future quarters stay closed. */
+export function isQuarterAvailable(
+  year: number,
+  quarter: CalendarQuarter,
+  today: ReportingDate,
+): boolean {
+  if (year < today.year) return true
+  if (year > today.year) return false
+  return quarter <= quarterOfMonth(today.month)
+}
+
+export function quarterAvailabilityNote(quarter: CalendarQuarter): string {
+  return `Available ${QUARTER_OPENS[quarter]}`
+}
+
+export function quarterSelectLabel(
+  quarter: CalendarQuarter,
+  available: boolean,
+): string {
+  const range = `Q${quarter} — ${QUARTER_RANGE[quarter]}`
+  if (available) return range
+  return `${range} (${quarterAvailabilityNote(quarter)})`
+}
+
+/** A month has started once its first calendar day is reached. */
+export function monthHasStarted(
+  year: number,
+  month: number,
+  today: ReportingDate,
+): boolean {
+  if (year < today.year) return true
+  if (year > today.year) return false
+  return month <= today.month
+}
+
 /** Label for the quarter a quarterly export would include. */
 export function formatQuarterPeriod(
   year: number,
@@ -86,6 +155,28 @@ export function quarterlyTotal(
 
 export function quarterlyExcess(total: number): number {
   return roundDays(Math.max(0, total - QUARTERLY_LEAVE_LIMIT))
+}
+
+/**
+ * Leave already taken in the quarter.
+ * Months that have not started are `null` and are left out of the total.
+ */
+export function quarterlyReportedUsage(
+  usage: MonthlyLeaveUsage,
+  year: number,
+  quarter: CalendarQuarter,
+  today: ReportingDate,
+): {
+  months: [number | null, number | null, number | null]
+  total: number
+} {
+  const months = QUARTER_MONTHS[quarter].map((month) =>
+    monthHasStarted(year, month, today) ? roundDays(usage[month] ?? 0) : null,
+  ) as [number | null, number | null, number | null]
+  const total = roundDays(
+    months.reduce<number>((sum, days) => sum + (days ?? 0), 0),
+  )
+  return { months, total }
 }
 
 export function matchesLeaveUsageFilter(

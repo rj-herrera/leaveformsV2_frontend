@@ -30,6 +30,8 @@ import {
 import { downloadMonthlyAttendanceExcel } from '../../utils/exportMonthlyAttendanceExcel'
 import {
   formatQuarterPeriod,
+  quarterOfMonth,
+  reportingToday,
   type CalendarQuarter,
 } from '../../utils/quarterlyLeaveSummary'
 import { monthValue } from '../../utils/teamCalendarGrid'
@@ -174,10 +176,10 @@ export function MonthlyAttendanceReportPage({
   const [quarterlyPeriod, setQuarterlyPeriod] = useState<{
     year: number
     quarter: CalendarQuarter
-  }>(() => ({
-    year: new Date().getFullYear(),
-    quarter: (Math.floor(new Date().getMonth() / 3) + 1) as CalendarQuarter,
-  }))
+  }>(() => {
+    const today = reportingToday()
+    return { year: today.year, quarter: quarterOfMonth(today.month) }
+  })
   const handleQuarterlyPeriod = useCallback(
     (period: { year: number; quarter: CalendarQuarter }) => {
       setQuarterlyPeriod((current) =>
