@@ -82,6 +82,14 @@ export type {
 } from './leave'
 
 export type {
+  QuarterlyLeaveUsageDate,
+  QuarterlyLeaveUsageHalf,
+  QuarterlyLeaveUsageMonth,
+  QuarterlyLeaveUsageReport,
+  QuarterlyLeaveUsageRow,
+} from './quarterlyLeaveUsage'
+
+export type {
   MonthlyAttendanceCategory,
   MonthlyAttendanceCell,
   MonthlyAttendanceCutOff,

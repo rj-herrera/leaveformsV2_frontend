@@ -1,6 +1,7 @@
 /**
- * Client-side quarterly leave math for the Leave Summary Report prototype.
- * Replace the mock source later without changing these rules.
+ * Quarterly leave math for the Leave Summary Report.
+ * Month totals come from the API. These rules blank future months and
+ * assign the 9-day usage status.
  */
 
 export const QUARTERLY_LEAVE_LIMIT = 9
@@ -218,69 +219,112 @@ const MONTH_SHORT = [
   'Dec',
 ] as const
 
-function hashSeed(value: string): number {
-  let hash = 2166136261
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
-  }
-  return hash >>> 0
+export type QuarterlyLeaveDateEntry = {
+  date: string
+  days: string
+  half: 'am' | 'pm' | null
 }
 
-function daysInMonth(year: number, month: number): number {
-  return new Date(year, month, 0).getDate()
+type CalendarDay = {
+  year: number
+  month: number
+  day: number
+}
+
+function parseIsoDate(value: string): CalendarDay | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return null
+  return {
+    year: Number(match[1]),
+    month: Number(match[2]),
+    day: Number(match[3]),
+  }
+}
+
+function isNextCalendarDay(previous: CalendarDay, next: CalendarDay): boolean {
+  const cursor = new Date(previous.year, previous.month - 1, previous.day)
+  cursor.setDate(cursor.getDate() + 1)
+  return (
+    cursor.getFullYear() === next.year &&
+    cursor.getMonth() + 1 === next.month &&
+    cursor.getDate() === next.day
+  )
+}
+
+function isFullLeaveDay(entry: QuarterlyLeaveDateEntry): boolean {
+  return entry.half == null && Number(entry.days) === 1
+}
+
+function dateLabel(day: CalendarDay, text?: string): string {
+  const short = MONTH_SHORT[day.month - 1] ?? 'Month'
+  return text ? `${short} ${day.day} ${text}` : `${short} ${day.day}`
 }
 
 /**
- * Sample calendar dates that add up to `days` for a month cell.
- * The same employee, year, and month always produce the same dates.
+ * Real leave dates for one month cell.
+ * Consecutive full days in the same month become a range.
  */
-export function formatSampleLeaveDates(
-  employeeId: string,
-  year: number,
-  month: number,
-  days: number,
-): string {
-  const rounded = roundDays(days)
-  if (rounded <= 0) return 'No leave taken'
+export function formatQuarterlyLeaveDateLabels(
+  dates: readonly QuarterlyLeaveDateEntry[],
+): string[] {
+  const parsed = dates
+    .map((entry) => ({ entry, day: parseIsoDate(entry.date) }))
+    .filter(
+      (item): item is { entry: QuarterlyLeaveDateEntry; day: CalendarDay } =>
+        item.day != null,
+    )
+    .sort((left, right) => {
+      const byDate = left.entry.date.localeCompare(right.entry.date)
+      if (byDate !== 0) return byDate
+      const rank = (half: QuarterlyLeaveDateEntry['half']) =>
+        half === 'am' ? 1 : half === 'pm' ? 2 : 0
+      return rank(left.entry.half) - rank(right.entry.half)
+    })
 
-  const short = MONTH_SHORT[month - 1] ?? 'Month'
-  const dim = daysInMonth(year, month)
-  const seed = hashSeed(`${employeeId}|${year}|${month}`)
-  const halves = Math.round(rounded * 2)
-  let fullDays = Math.floor(halves / 2)
-  const spans: { length: number; half: boolean }[] = []
-  let piece = 0
-  while (fullDays > 0) {
-    const max = Math.min(3, fullDays)
-    const length = Math.min(fullDays, ((seed + piece * 17) % max) + 1)
-    spans.push({ length, half: false })
-    fullDays -= length
-    piece += 1
-  }
-  if (halves % 2 === 1) spans.push({ length: 1, half: true })
-
-  const occupied = spans.reduce((sum, span) => sum + span.length, 0)
-  const minWidth = occupied + Math.max(0, spans.length - 1)
-  const extra = Math.max(0, dim - minWidth)
-  let spare = extra - (extra === 0 ? 0 : seed % (extra + 1))
-  let day = 1 + (extra === 0 ? 0 : seed % (extra + 1))
   const labels: string[] = []
+  let rangeStart: CalendarDay | null = null
+  let rangeEnd: CalendarDay | null = null
 
-  spans.forEach((span, index) => {
-    const start = Math.min(day, dim)
-    const end = Math.min(dim, start + span.length - 1)
-    if (span.half) labels.push(`${short} ${start} (0.5)`)
-    else if (start === end) labels.push(`${short} ${start}`)
-    else labels.push(`${short} ${start}–${end}`)
-    if (index < spans.length - 1) {
-      const gapsLeft = spans.length - 1 - index
-      const bonus =
-        gapsLeft <= 1 || spare === 0 ? spare : (seed + index) % (spare + 1)
-      spare -= bonus
-      day = end + 2 + bonus
+  function flushRange() {
+    if (!rangeStart || !rangeEnd) return
+    const short = MONTH_SHORT[rangeStart.month - 1] ?? 'Month'
+    labels.push(
+      rangeStart.day === rangeEnd.day
+        ? `${short} ${rangeStart.day}`
+        : `${short} ${rangeStart.day}–${rangeEnd.day}`,
+    )
+    rangeStart = null
+    rangeEnd = null
+  }
+
+  for (const item of parsed) {
+    if (
+      isFullLeaveDay(item.entry) &&
+      rangeEnd &&
+      rangeEnd.month === item.day.month &&
+      isNextCalendarDay(rangeEnd, item.day)
+    ) {
+      rangeEnd = item.day
+      continue
     }
-  })
 
-  return labels.join(', ')
+    flushRange()
+
+    if (isFullLeaveDay(item.entry)) {
+      rangeStart = item.day
+      rangeEnd = item.day
+      continue
+    }
+
+    const half =
+      item.entry.half === 'pm' ? 'PM' : item.entry.half === 'am' ? 'AM' : null
+    labels.push(
+      half
+        ? dateLabel(item.day, `(0.5 ${half})`)
+        : dateLabel(item.day, `(${formatLeaveDays(Number(item.entry.days))})`),
+    )
+  }
+
+  flushRange()
+  return labels
 }
