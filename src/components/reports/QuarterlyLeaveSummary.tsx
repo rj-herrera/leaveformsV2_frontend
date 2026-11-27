@@ -76,8 +76,7 @@ type QuarterlyRow = {
   employeeId: string
   employeeNumber: string
   employeeName: string
-  /** `null` is a month that has not started. */
-  months: [number | null, number | null, number | null]
+  months: [number, number, number]
   dateEntries: [
     QuarterlyLeaveDateEntry[],
     QuarterlyLeaveDateEntry[],
@@ -218,7 +217,7 @@ export function QuarterlyLeaveSummary({
         for (const month of row.months) {
           usage[month.month] = Number(month.days)
         }
-        const reported = quarterlyReportedUsage(usage, year, quarter, today)
+        const reported = quarterlyReportedUsage(usage, quarter)
         const dateEntries = QUARTER_MONTHS[quarter].map((month) => {
           return row.months.find((item) => item.month === month)?.dates ?? []
         }) as QuarterlyRow['dateEntries']
@@ -233,7 +232,7 @@ export function QuarterlyLeaveSummary({
           status: getLeaveUsageStatus(reported.total),
         }
       })
-  }, [groupFilter, quarter, report, today, year])
+  }, [groupFilter, quarter, report])
 
   const summary = useMemo(
     () => ({
@@ -504,19 +503,16 @@ export function QuarterlyLeaveSummary({
                       {row.employeeName}
                     </td>
                     {row.months.map((days, index) => {
-                      const started = days !== null
-                      const value = (
-                        <span>{started ? formatLeaveDays(days) : '—'}</span>
-                      )
+                      const value = <span>{formatLeaveDays(days)}</span>
                       const dateLabels = formatQuarterlyLeaveDateLabels(
                         row.dateEntries[index],
                       )
                       return (
                         <td
                           key={`${row.employeeId}-${monthNumbers[index]}`}
-                          className={`${BODY_CELL} px-3 text-center text-body ${started ? 'text-text-black' : 'text-text-gray'}`}
+                          className={`${BODY_CELL} px-3 text-center text-body text-text-black`}
                         >
-                          {started && days > 0 && dateLabels.length > 0 ? (
+                          {days > 0 && dateLabels.length > 0 ? (
                             <CalendarLeaveTooltip
                               triggerClassName="w-full text-center"
                               lines={dateLabels.map((label) => ({

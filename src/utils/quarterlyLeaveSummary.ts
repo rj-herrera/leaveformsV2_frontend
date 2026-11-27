@@ -1,7 +1,8 @@
 /**
  * Quarterly leave math for the Leave Summary Report.
- * Month totals come from the API. These rules blank future months and
- * assign the 9-day usage status.
+ * Month totals come from the API, including later months of a quarter that
+ * has already opened. Future quarters stay closed. These rules assign the
+ * 9-day usage status.
  */
 
 export const QUARTERLY_LEAVE_LIMIT = 9
@@ -83,17 +84,6 @@ export function quarterSelectLabel(
   return `${range} (${quarterAvailabilityNote(quarter)})`
 }
 
-/** A month has started once its first calendar day is reached. */
-export function monthHasStarted(
-  year: number,
-  month: number,
-  today: ReportingDate,
-): boolean {
-  if (year < today.year) return true
-  if (year > today.year) return false
-  return month <= today.month
-}
-
 /** Label for the quarter a quarterly export would include. */
 export function formatQuarterPeriod(
   year: number,
@@ -159,25 +149,19 @@ export function quarterlyExcess(total: number): number {
 }
 
 /**
- * Leave already taken in the quarter.
- * Months that have not started are `null` and are left out of the total.
+ * Approved vacation leave in the selected quarter.
+ * Later months of an open quarter are included. A quarter that has not
+ * started is not selectable.
  */
 export function quarterlyReportedUsage(
   usage: MonthlyLeaveUsage,
-  year: number,
   quarter: CalendarQuarter,
-  today: ReportingDate,
 ): {
-  months: [number | null, number | null, number | null]
+  months: [number, number, number]
   total: number
 } {
-  const months = QUARTER_MONTHS[quarter].map((month) =>
-    monthHasStarted(year, month, today) ? roundDays(usage[month] ?? 0) : null,
-  ) as [number | null, number | null, number | null]
-  const total = roundDays(
-    months.reduce<number>((sum, days) => sum + (days ?? 0), 0),
-  )
-  return { months, total }
+  const months = quarterlyMonthDays(usage, quarter)
+  return { months, total: quarterlyTotal(usage, quarter) }
 }
 
 export function matchesLeaveUsageFilter(
