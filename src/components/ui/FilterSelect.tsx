@@ -4,6 +4,8 @@ import { fieldShellClassName } from './form/fieldStyles'
 export type FilterOption<T extends string> = {
   value: T
   label: string
+  /** Shown in the list, but not selectable. */
+  disabled?: boolean
 }
 
 type FilterSelectProps<T extends string> = {
@@ -41,10 +43,14 @@ export function FilterSelect<T extends string>({
           value={value}
           onChange={(e) => onChange(e.target.value as T)}
           aria-label={label}
-          className={`box-border appearance-none rounded-md border border-border bg-surface py-1.5 pr-9 pl-3 text-body leading-normal text-text-black outline-none transition-[border-color,box-shadow] hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 ${selectWidthClass} ${selectHeight ?? ''}`}
+          className={`box-border appearance-none rounded-md border border-border bg-surface py-1.5 pr-9 pl-3 text-body leading-normal text-text-black outline-none transition-[border-color,box-shadow] hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 [&_option:disabled]:text-text-gray ${selectWidthClass} ${selectHeight ?? ''}`}
         >
           {options.map((option) => (
-            <option key={option.value} value={option.value}>
+            <option
+              key={option.value}
+              value={option.value}
+              disabled={option.disabled}
+            >
               {option.label}
             </option>
           ))}
