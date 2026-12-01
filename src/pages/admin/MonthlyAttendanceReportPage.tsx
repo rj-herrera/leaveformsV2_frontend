@@ -503,7 +503,7 @@ export function MonthlyAttendanceReportPage({
 
       {reportTab === 'quarterly' ? (
         <QuarterlyLeaveSummary
-          audience={!isTeam || canViewAllEmployees ? 'admin' : 'team'}
+          audience={isTeam ? 'team' : 'admin'}
           onPeriodChange={handleQuarterlyPeriod}
           onExportReady={handleQuarterlyExportReady}
         />

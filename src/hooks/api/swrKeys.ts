@@ -7,6 +7,7 @@ import type { ListAdminEmployeesParams } from '../../api/adminEmployees'
 import type { ListAdminLeavesParams } from '../../api/adminLeaves'
 import type { ListEmployeesWithLwopParams } from '../../api/adminEmployeesWithLwop'
 import type { ListMonthlyAttendanceParams } from '../../api/adminMonthlyAttendance'
+import type { ListQuarterlyLeaveUsageParams } from '../../api/adminQuarterlyLeaveUsage'
 import type { ListTeamMonthlyAttendanceEmployeesParams } from '../../api/teamMonthlyAttendance'
 import type { ListAdminContractualEntitlementsParams } from '../../api/adminContractualEntitlements'
 import type { ListAdminNewlyRegularizedParams } from '../../api/adminNewlyRegularized'
@@ -218,6 +219,12 @@ export const swrKeys = {
 
   teamMonthlyAttendanceGroups: () =>
     ['team-monthly-attendance-groups'] as const,
+
+  adminQuarterlyLeaveUsage: (params: ListQuarterlyLeaveUsageParams) =>
+    ['admin-quarterly-leave-usage', params.year, params.quarter] as const,
+
+  teamQuarterlyLeaveUsage: (params: ListQuarterlyLeaveUsageParams) =>
+    ['team-quarterly-leave-usage', params.year, params.quarter] as const,
 
   adminLeaveMonetizationCandidates: (year: number) =>
     ['admin-leave-monetization-candidates', year] as const,

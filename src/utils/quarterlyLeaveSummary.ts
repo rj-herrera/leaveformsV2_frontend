@@ -1,6 +1,8 @@
 /**
- * Client-side quarterly leave math for the Leave Summary Report prototype.
- * Replace the mock source later without changing these rules.
+ * Quarterly leave math for the Leave Summary Report.
+ * Month totals come from the API, including later months of a quarter that
+ * has already opened. Future quarters stay closed. These rules assign the
+ * 9-day usage status.
  */
 
 export const QUARTERLY_LEAVE_LIMIT = 9
@@ -82,17 +84,6 @@ export function quarterSelectLabel(
   return `${range} (${quarterAvailabilityNote(quarter)})`
 }
 
-/** A month has started once its first calendar day is reached. */
-export function monthHasStarted(
-  year: number,
-  month: number,
-  today: ReportingDate,
-): boolean {
-  if (year < today.year) return true
-  if (year > today.year) return false
-  return month <= today.month
-}
-
 /** Label for the quarter a quarterly export would include. */
 export function formatQuarterPeriod(
   year: number,
@@ -158,25 +149,19 @@ export function quarterlyExcess(total: number): number {
 }
 
 /**
- * Leave already taken in the quarter.
- * Months that have not started are `null` and are left out of the total.
+ * Approved vacation leave in the selected quarter.
+ * Later months of an open quarter are included. A quarter that has not
+ * started is not selectable.
  */
 export function quarterlyReportedUsage(
   usage: MonthlyLeaveUsage,
-  year: number,
   quarter: CalendarQuarter,
-  today: ReportingDate,
 ): {
-  months: [number | null, number | null, number | null]
+  months: [number, number, number]
   total: number
 } {
-  const months = QUARTER_MONTHS[quarter].map((month) =>
-    monthHasStarted(year, month, today) ? roundDays(usage[month] ?? 0) : null,
-  ) as [number | null, number | null, number | null]
-  const total = roundDays(
-    months.reduce<number>((sum, days) => sum + (days ?? 0), 0),
-  )
-  return { months, total }
+  const months = quarterlyMonthDays(usage, quarter)
+  return { months, total: quarterlyTotal(usage, quarter) }
 }
 
 export function matchesLeaveUsageFilter(
@@ -218,17 +203,45 @@ const MONTH_SHORT = [
   'Dec',
 ] as const
 
-function hashSeed(value: string): number {
-  let hash = 2166136261
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
-  }
-  return hash >>> 0
+export type QuarterlyLeaveDateEntry = {
+  date: string
+  days: string
+  half: 'am' | 'pm' | null
 }
 
-function daysInMonth(year: number, month: number): number {
-  return new Date(year, month, 0).getDate()
+type CalendarDay = {
+  year: number
+  month: number
+  day: number
+}
+
+function parseIsoDate(value: string): CalendarDay | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return null
+  return {
+    year: Number(match[1]),
+    month: Number(match[2]),
+    day: Number(match[3]),
+  }
+}
+
+function isNextCalendarDay(previous: CalendarDay, next: CalendarDay): boolean {
+  const cursor = new Date(previous.year, previous.month - 1, previous.day)
+  cursor.setDate(cursor.getDate() + 1)
+  return (
+    cursor.getFullYear() === next.year &&
+    cursor.getMonth() + 1 === next.month &&
+    cursor.getDate() === next.day
+  )
+}
+
+function isFullLeaveDay(entry: QuarterlyLeaveDateEntry): boolean {
+  return entry.half == null && Number(entry.days) === 1
+}
+
+function dateLabel(day: CalendarDay, text?: string): string {
+  const short = MONTH_SHORT[day.month - 1] ?? 'Month'
+  return text ? `${short} ${day.day} ${text}` : `${short} ${day.day}`
 }
 
 export type SampleLeaveDatePart = {
@@ -240,6 +253,7 @@ export type SampleLeaveDatePart = {
 }
 
 /**
+<<<<<<< HEAD
  * Sample calendar days that add up to `days` for one month.
  * The same employee, year, and month always produce the same days.
  * `days` of 0 or less yields an empty list.
@@ -295,9 +309,56 @@ export function sampleLeaveDateParts(
         gapsLeft <= 1 || spare === 0 ? spare : (seed + index) % (spare + 1)
       spare -= bonus
       day = end + 2 + bonus
-    }
-  })
+=======
+ * Real leave dates for one month cell.
+ * Consecutive full days in the same month become a range.
+ */
+export function formatQuarterlyLeaveDateLabels(
+  dates: readonly QuarterlyLeaveDateEntry[],
+): string[] {
+  const parsed = dates
+    .map((entry) => ({ entry, day: parseIsoDate(entry.date) }))
+    .filter(
+      (item): item is { entry: QuarterlyLeaveDateEntry; day: CalendarDay } =>
+        item.day != null,
+    )
+    .sort((left, right) => {
+      const byDate = left.entry.date.localeCompare(right.entry.date)
+      if (byDate !== 0) return byDate
+      const rank = (half: QuarterlyLeaveDateEntry['half']) =>
+        half === 'am' ? 1 : half === 'pm' ? 2 : 0
+      return rank(left.entry.half) - rank(right.entry.half)
+    })
 
+  const labels: string[] = []
+  let rangeStart: CalendarDay | null = null
+  let rangeEnd: CalendarDay | null = null
+
+  function flushRange() {
+    if (!rangeStart || !rangeEnd) return
+    const short = MONTH_SHORT[rangeStart.month - 1] ?? 'Month'
+    labels.push(
+      rangeStart.day === rangeEnd.day
+        ? `${short} ${rangeStart.day}`
+        : `${short} ${rangeStart.day}–${rangeEnd.day}`,
+    )
+    rangeStart = null
+    rangeEnd = null
+  }
+
+  for (const item of parsed) {
+    if (
+      isFullLeaveDay(item.entry) &&
+      rangeEnd &&
+      rangeEnd.month === item.day.month &&
+      isNextCalendarDay(rangeEnd, item.day)
+    ) {
+      rangeEnd = item.day
+      continue
+>>>>>>> a102213e5b67133b747c5291f4923bae7c0b5dac
+    }
+
+<<<<<<< HEAD
   return parts
 }
 
@@ -342,6 +403,27 @@ export function formatSampleLeaveDates(
   }
 
   return labels.join(', ')
+=======
+    flushRange()
+
+    if (isFullLeaveDay(item.entry)) {
+      rangeStart = item.day
+      rangeEnd = item.day
+      continue
+    }
+
+    const half =
+      item.entry.half === 'pm' ? 'PM' : item.entry.half === 'am' ? 'AM' : null
+    labels.push(
+      half
+        ? dateLabel(item.day, `(0.5 ${half})`)
+        : dateLabel(item.day, `(${formatLeaveDays(Number(item.entry.days))})`),
+    )
+  }
+
+  flushRange()
+  return labels
+>>>>>>> a102213e5b67133b747c5291f4923bae7c0b5dac
 }
 
 /** Excel lists every day. A half day is marked `(AM)` or `(PM)`. */
