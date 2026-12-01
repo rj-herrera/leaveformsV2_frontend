@@ -1,4 +1,5 @@
 import type { Cell, Fill, Workbook, Worksheet } from 'exceljs'
+import JSZip from 'jszip'
 import {
   LEAVE_USAGE_FILTERS,
   QUARTER_MONTHS,
@@ -48,13 +49,26 @@ const MONTH_LONG = [
   'December',
 ] as const
 
-const COLUMN_WIDTHS = [18, 28, 12, 40, 12, 40, 12, 40, 12, 12, 22]
+const LEAVE_DATE_COLUMN_WIDTH = 20
+const COLUMN_WIDTHS = [
+  18,
+  28,
+  12,
+  LEAVE_DATE_COLUMN_WIDTH,
+  12,
+  LEAVE_DATE_COLUMN_WIDTH,
+  12,
+  LEAVE_DATE_COLUMN_WIDTH,
+  12,
+  12,
+  22,
+]
 
 const USAGE_FILE_SUFFIX: Record<LeaveUsageFilter, string> = {
   all: '',
   excess: '_Excess',
   within: '_WithinLimit',
-  warning: '_Warning',
+  warning: '_ForMonitoring',
   memo: '_MemoReview',
 }
 
@@ -72,7 +86,7 @@ const borders = {
 
 const STATUS_STYLE: Record<LeaveUsageStatus, { fill: string; font: string }> = {
   'Within Limit': { fill: mixOnWhite('#28A745', 0.15), font: GREEN },
-  Warning: { fill: mixOnWhite('#FD7E14', 0.15), font: AMBER },
+  'For Monitoring': { fill: mixOnWhite('#FD7E14', 0.15), font: AMBER },
   'For Memo Review': { fill: mixOnWhite('#DC3545', 0.15), font: RED },
 }
 
@@ -231,16 +245,9 @@ function uniqueSheetName(raw: string, used: Set<string>): string {
 
 function prepareRow(
   row: QuarterlyLeaveExportRow,
-  year: number,
   quarter: CalendarQuarter,
-  today: ReportingDate,
 ): PreparedRow {
-  const reported = quarterlyReportedUsage(
-    row.monthlyLeaveUsage,
-    year,
-    quarter,
-    today,
-  )
+  const reported = quarterlyReportedUsage(row.monthlyLeaveUsage, quarter)
   return {
     ...row,
     months: reported.months,
@@ -256,7 +263,7 @@ function usageCounts(rows: readonly PreparedRow[]): UsageCounts {
   let memo = 0
   for (const row of rows) {
     if (row.status === 'Within Limit') within += 1
-    else if (row.status === 'Warning') warning += 1
+    else if (row.status === 'For Monitoring') warning += 1
     else memo += 1
   }
   return { total: rows.length, within, warning, memo }
@@ -315,7 +322,7 @@ function writeIntro(sheet: Worksheet, columnCount: number, intro: Intro): number
   const labels: { label: string; value: number; color: string }[] = [
     { label: 'Total Employees', value: intro.counts.total, color: PRIMARY },
     { label: 'Within Limit', value: intro.counts.within, color: GREEN },
-    { label: 'Warning', value: intro.counts.warning, color: AMBER },
+    { label: 'For Monitoring', value: intro.counts.warning, color: AMBER },
     {
       label: 'For Memo Review',
       value: intro.counts.memo,
@@ -468,7 +475,7 @@ function writeGroupTable(
     const status = STATUS_STYLE[row.status]
     const statusCell = line.getCell(11)
     statusCell.value = {
-      formula: `IF(I${excelRow}>=${MEMO_DAYS},"For Memo Review",IF(I${excelRow}>${QUARTERLY_LEAVE_LIMIT},"Warning","Within Limit"))`,
+      formula: `IF(I${excelRow}>=${MEMO_DAYS},"For Memo Review",IF(I${excelRow}>${QUARTERLY_LEAVE_LIMIT},"For Monitoring","Within Limit"))`,
       result: row.status,
     }
     applyBase(statusCell, { fill: status.fill, bold: true, color: status.font })
@@ -541,8 +548,9 @@ function writeGroupTable(
 
 function heightForDateLists(lists: readonly string[]): number {
   const longest = lists.reduce((max, list) => Math.max(max, list.length), 0)
-  const lines = Math.max(1, Math.ceil(longest / 38))
-  return Math.min(18 + (lines - 1) * 15, 64)
+  const charsPerLine = Math.max(8, LEAVE_DATE_COLUMN_WIDTH - 2)
+  const lines = Math.max(1, Math.ceil(longest / charsPerLine))
+  return Math.min(18 + (lines - 1) * 15, 96)
 }
 
 function introFor(
@@ -581,7 +589,7 @@ function writeSummarySheet(
     'Group',
     'Total Employees',
     'Within Limit',
-    'Warning',
+    'For Monitoring',
     'For Memo Review',
   ]
   headers.forEach((label, index) => {
@@ -655,7 +663,7 @@ function writeSummarySheet(
     paperSize: 9,
     printTitlesRow: `${headerRow}:${headerRow}`,
   }
-  ;[28, 20, 18, 16, 22].forEach((width, index) => {
+  ;[28, 20, 18, 20, 22].forEach((width, index) => {
     sheet.getColumn(index + 1).width = width
   })
 }
@@ -705,7 +713,7 @@ export async function buildQuarterlyLeaveSummaryWorkbook(
   }
 
   const rows = input.rows.map((row) =>
-    prepareRow(row, input.year, input.quarter, today),
+    prepareRow(row, input.quarter),
   )
   const workbook = await loadWorkbook()
   workbook.creator = 'Leave Forms'
@@ -751,12 +759,60 @@ export async function buildQuarterlyLeaveSummaryWorkbook(
   }
 }
 
+/**
+ * Leave dates are stored as text so leading zeros stay intact (`01, 02, 31`).
+ * Excel still flags that text as a two-digit-year date, and employee numbers
+ * stored as text get the same kind of green triangle. These checks are not
+ * real workbook errors.
+ */
+function hideTextWarnings(xml: string): string {
+  if (xml.includes('<ignoredErrors>')) return xml
+  const block =
+    '<ignoredErrors><ignoredError sqref="A1:K500" twoDigitTextYear="1" numberStoredAsText="1"/></ignoredErrors>'
+  const markers = [
+    '<drawing',
+    '<legacyDrawing',
+    '<picture',
+    '<tableParts',
+    '<extLst',
+    '</worksheet>',
+  ]
+  let insertAt = xml.length
+  for (const marker of markers) {
+    const index = xml.indexOf(marker)
+    if (index !== -1 && index < insertAt) insertAt = index
+  }
+  return xml.slice(0, insertAt) + block + xml.slice(insertAt)
+}
+
+async function withoutExcelTextWarnings(
+  buffer: ArrayBuffer | Uint8Array,
+): Promise<Uint8Array> {
+  const zip = await JSZip.loadAsync(buffer)
+  const sheets = Object.keys(zip.files).filter((name) =>
+    /^xl\/worksheets\/sheet\d+\.xml$/.test(name),
+  )
+  await Promise.all(
+    sheets.map(async (name) => {
+      const file = zip.file(name)
+      if (!file) return
+      zip.file(name, hideTextWarnings(await file.async('string')))
+    }),
+  )
+  return zip.generateAsync({ type: 'uint8array' })
+}
+
 export async function downloadQuarterlyLeaveSummaryExcel(
   input: QuarterlyLeaveExportRequest,
 ): Promise<void> {
   const { workbook, filename } = await buildQuarterlyLeaveSummaryWorkbook(input)
   const buffer = await workbook.xlsx.writeBuffer()
-  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
-  const blob = new Blob([bytes], { type: MIME })
+  const bytes = await withoutExcelTextWarnings(
+    buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer),
+  )
+  const blob = new Blob(
+    [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+    { type: MIME },
+  )
   downloadBlob(blob, filename)
 }

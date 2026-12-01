@@ -1,27 +1,22 @@
-<<<<<<< HEAD
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
-=======
-import { useEffect, useMemo, useState } from 'react'
-import { ApiError } from '../../api/axios-client'
->>>>>>> a102213e5b67133b747c5291f4923bae7c0b5dac
 import { CalendarLeaveTooltip } from '../leave/CalendarLeaveTooltip'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { FilterSelect } from '../ui/FilterSelect'
 import { fieldLabelClassName } from '../ui/form/fieldStyles'
-import { Skeleton } from '../ui/Skeleton'
 import { SortableHeader, type SortDirection } from '../ui/SortableHeader'
 import {
   TABLE_AVAILABLE_SLOT,
   TABLE_CONTENT_SECTION,
 } from '../ui/tableLayout'
 import { APPROVALS_TABLE_ROW_HEIGHT_CLASS } from '../ui/tableStyles'
+import {
+  QUARTERLY_LEAVE_SUMMARY_GROUPS,
+  QUARTERLY_LEAVE_SUMMARY_MOCK,
+  type QuarterlyLeaveSummaryGroup,
+} from '../../mocks/quarterlyLeaveSummary'
 import { downloadQuarterlyLeaveSummaryExcel } from '../../utils/exportQuarterlyLeaveSummaryExcel'
 import { compareEmployeeNumber } from '../../utils/sort'
-import {
-  useAdminQuarterlyLeaveUsage,
-  useTeamQuarterlyLeaveUsage,
-} from '../../hooks/api/useQuarterlyLeaveUsage'
 import {
   LEAVE_USAGE_FILTERS,
   QUARTER_MONTHS,
@@ -35,6 +30,7 @@ import {
   quarterlyExcess,
   quarterlyReportedUsage,
   reportingToday,
+  sampleLeaveDateParts,
   type CalendarQuarter,
   type LeaveUsageFilter,
   type LeaveUsageStatus,
@@ -43,15 +39,12 @@ import {
 } from '../../utils/quarterlyLeaveSummary'
 
 type QuarterlyAudience = 'admin' | 'team'
-<<<<<<< HEAD
 
 export type QuarterlyExportReady = {
   hasRows: boolean
   download: () => Promise<void>
 }
-type GroupFilter = 'ALL' | QuarterlyLeaveSummaryGroup
-=======
->>>>>>> a102213e5b67133b747c5291f4923bae7c0b5dac
+
 type SortKey = 'number' | 'name' | 'total' | 'excess'
 
 const FILTER_CONTROL_H = 'h-[2.375rem]'
@@ -77,12 +70,12 @@ const QUARTERS: readonly CalendarQuarter[] = [1, 2, 3, 4]
 
 const STATUS_CLASS: Record<LeaveUsageStatus, string> = {
   'Within Limit': 'bg-status-approved/10 text-status-approved',
-  Warning: 'bg-status-pending-conversion/10 text-status-pending-conversion',
+  'For Monitoring': 'bg-status-pending-conversion/10 text-status-pending-conversion',
   'For Memo Review': 'bg-status-rejected/10 text-status-rejected',
 }
 
 const ROW_HIGHLIGHT: Partial<Record<LeaveUsageStatus, string>> = {
-  Warning: 'bg-status-pending-conversion/5',
+  'For Monitoring': 'bg-status-pending-conversion/5',
   'For Memo Review': 'bg-status-rejected/5',
 }
 
@@ -90,6 +83,8 @@ type QuarterlyRow = {
   employeeId: string
   employeeNumber: string
   employeeName: string
+  group: string
+  monthlyLeaveUsage: Record<number, number>
   months: [number, number, number]
   dateEntries: [
     QuarterlyLeaveDateEntry[],
@@ -106,30 +101,17 @@ function defaultYear(years: readonly number[], today: ReportingDate): number {
   return years[0] ?? today.year
 }
 
-function groupLabel(group: {
-  id: number
-  abbreviation: string | null
-  name: string | null
-} | null): string {
-  if (!group) return ''
-  return group.abbreviation?.trim() || group.name?.trim() || String(group.id)
-}
-
-function messageFromApiError(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) {
-    const body = error.body
-    if (body && typeof body === 'object' && 'errors' in body) {
-      const errors = (body as { errors: Record<string, string[]> }).errors
-      const first = Object.values(errors).flat()[0]
-      if (typeof first === 'string' && first.length > 0) return first
-    }
-    if (body && typeof body === 'object' && 'message' in body) {
-      const message = (body as { message: unknown }).message
-      if (typeof message === 'string' && message.trim()) return message
-    }
-    if (error.message) return error.message
-  }
-  return fallback
+function sampleDateEntries(
+  employeeId: string,
+  year: number,
+  month: number,
+  days: number,
+): QuarterlyLeaveDateEntry[] {
+  return sampleLeaveDateParts(employeeId, year, month, days).map((part) => ({
+    date: `${year}-${String(month).padStart(2, '0')}-${String(part.day).padStart(2, '0')}`,
+    days: part.half ? '0.50' : '1.00',
+    half: part.session === 'PM' ? 'pm' : part.half ? 'am' : null,
+  }))
 }
 
 function SummaryCard({
@@ -154,7 +136,7 @@ export function QuarterlyLeaveSummary({
   onPeriodChange,
   onExportReady,
 }: {
-  /** `admin` is every active employee. `team` is the viewer's monthly-report scope. */
+  /** `admin` is the full sample set. `team` is the demonstration subset. */
   audience: QuarterlyAudience
   /** Reports the year and quarter currently selected for export. */
   onPeriodChange?: (period: { year: number; quarter: CalendarQuarter }) => void
@@ -162,30 +144,47 @@ export function QuarterlyLeaveSummary({
   onExportReady?: (ready: QuarterlyExportReady) => void
 }) {
   const today = useMemo(() => reportingToday(), [])
-  const [year, setYear] = useState(() => reportingToday().year)
+  const scopedRecords = useMemo(
+    () =>
+      audience === 'admin'
+        ? QUARTERLY_LEAVE_SUMMARY_MOCK
+        : QUARTERLY_LEAVE_SUMMARY_MOCK.filter((row) => row.teamVisible),
+    [audience],
+  )
+  const years = useMemo(
+    () =>
+      [...new Set(scopedRecords.map((row) => row.year))]
+        .filter((item) => item <= today.year)
+        .sort((left, right) => right - left),
+    [scopedRecords, today.year],
+  )
+  const [year, setYear] = useState(() =>
+    defaultYear(
+      [...new Set(QUARTERLY_LEAVE_SUMMARY_MOCK.map((row) => row.year))].sort(
+        (left, right) => right - left,
+      ),
+      reportingToday(),
+    ),
+  )
   const [quarter, setQuarter] = useState<CalendarQuarter>(() =>
     quarterOfMonth(reportingToday().month),
   )
-  const [years, setYears] = useState<number[]>(() => [reportingToday().year])
-  const [groupFilter, setGroupFilter] = useState('ALL')
-  const [groupOptions, setGroupOptions] = useState<
-    { value: string; label: string }[]
-  >([{ value: 'ALL', label: 'All Groups' }])
+  const [groupFilter, setGroupFilter] = useState<'ALL' | QuarterlyLeaveSummaryGroup>(
+    'ALL',
+  )
   const [usageFilter, setUsageFilter] = useState<LeaveUsageFilter>('all')
   const [sortKey, setSortKey] = useState<SortKey>('name')
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
 
-  const params = { year, quarter }
-  const adminReport = useAdminQuarterlyLeaveUsage(
-    audience === 'admin' ? params : null,
+  const groupOptions = useMemo(
+    () => [
+      { value: 'ALL' as const, label: 'All Groups' },
+      ...QUARTERLY_LEAVE_SUMMARY_GROUPS.filter((group) =>
+        scopedRecords.some((row) => row.group === group),
+      ).map((group) => ({ value: group, label: group })),
+    ],
+    [scopedRecords],
   )
-  const teamReport = useTeamQuarterlyLeaveUsage(
-    audience === 'team' ? params : null,
-  )
-  const reportState = audience === 'admin' ? adminReport : teamReport
-  const report = reportState.data
-  const reportLoading = reportState.isLoading && report == null
-  const reportError = reportState.error
 
   useEffect(() => {
     if (!isQuarterAvailable(year, quarter, today)) {
@@ -196,60 +195,31 @@ export function QuarterlyLeaveSummary({
   useEffect(() => {
     onPeriodChange?.({ year, quarter })
   }, [onPeriodChange, quarter, year])
-<<<<<<< HEAD
 
-  const [groupFilter, setGroupFilter] = useState<GroupFilter>('ALL')
-  const [usageFilter, setUsageFilter] = useState<LeaveUsageFilter>('all')
-  const [sortKey, setSortKey] = useState<SortKey>('name')
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
-=======
->>>>>>> a102213e5b67133b747c5291f4923bae7c0b5dac
-
-  useEffect(() => {
-    if (!report?.available_years.length) return
-    setYears(report.available_years)
-    const byId = new Map<string, string>()
-    for (const row of report.rows) {
-      const group = row.employee.group
-      if (!group) continue
-      byId.set(String(group.id), groupLabel(group))
-    }
-    setGroupOptions([
-      { value: 'ALL', label: 'All Groups' },
-      ...[...byId.entries()]
-        .sort((left, right) => left[1].localeCompare(right[1]))
-        .map(([value, label]) => ({ value, label })),
-    ])
-    if (
-      groupFilter !== 'ALL' &&
-      !report.rows.some(
-        (row) => String(row.employee.group?.id ?? '') === groupFilter,
-      )
-    ) {
-      setGroupFilter('ALL')
-    }
-  }, [groupFilter, report])
+  const yearRows = useMemo(
+    () => scopedRecords.filter((row) => row.year === year),
+    [scopedRecords, year],
+  )
 
   const periodRows = useMemo<QuarterlyRow[]>(() => {
-    return (report?.rows ?? [])
-      .filter(
-        (row) =>
-          groupFilter === 'ALL' ||
-          String(row.employee.group?.id ?? '') === groupFilter,
-      )
+    return yearRows
+      .filter((row) => groupFilter === 'ALL' || row.group === groupFilter)
       .map((row) => {
-        const usage: Record<number, number> = {}
-        for (const month of row.months) {
-          usage[month.month] = Number(month.days)
-        }
-        const reported = quarterlyReportedUsage(usage, quarter)
-        const dateEntries = QUARTER_MONTHS[quarter].map((month) => {
-          return row.months.find((item) => item.month === month)?.dates ?? []
-        }) as QuarterlyRow['dateEntries']
+        const reported = quarterlyReportedUsage(row.monthlyLeaveUsage, quarter)
+        const dateEntries = QUARTER_MONTHS[quarter].map((month, index) =>
+          sampleDateEntries(
+            row.employeeId,
+            year,
+            month,
+            reported.months[index] ?? 0,
+          ),
+        ) as QuarterlyRow['dateEntries']
         return {
-          employeeId: String(row.employee.id),
-          employeeNumber: row.employee.employee_number,
-          employeeName: row.employee.name,
+          employeeId: row.employeeId,
+          employeeNumber: row.employeeNumber,
+          employeeName: row.employeeName,
+          group: row.group,
+          monthlyLeaveUsage: row.monthlyLeaveUsage,
           months: reported.months,
           dateEntries,
           total: reported.total,
@@ -257,13 +227,13 @@ export function QuarterlyLeaveSummary({
           status: getLeaveUsageStatus(reported.total),
         }
       })
-  }, [groupFilter, quarter, report])
+  }, [groupFilter, quarter, year, yearRows])
 
   const summary = useMemo(
     () => ({
       total: periodRows.length,
       within: periodRows.filter((row) => row.status === 'Within Limit').length,
-      warning: periodRows.filter((row) => row.status === 'Warning').length,
+      warning: periodRows.filter((row) => row.status === 'For Monitoring').length,
       memo: periodRows.filter((row) => row.status === 'For Memo Review').length,
     }),
     [periodRows],
@@ -298,7 +268,11 @@ export function QuarterlyLeaveSummary({
           rows: tableRows,
           year,
           quarter,
-          groupFilter,
+          groupFilter:
+            groupFilter === 'ALL'
+              ? 'ALL'
+              : (groupOptions.find((option) => option.value === groupFilter)
+                  ?.label ?? groupFilter),
           leaveUsageFilter: usageFilter,
           audience,
           sampleData: true,
@@ -308,6 +282,7 @@ export function QuarterlyLeaveSummary({
   }, [
     audience,
     groupFilter,
+    groupOptions,
     onExportReady,
     quarter,
     tableRows,
@@ -344,8 +319,6 @@ export function QuarterlyLeaveSummary({
     setGroupFilter('ALL')
     setUsageFilter('all')
   }
-
-  const loadedRows = report?.rows.length ?? 0
 
   return (
     <div className={TABLE_AVAILABLE_SLOT}>
@@ -413,28 +386,6 @@ export function QuarterlyLeaveSummary({
         ) : null}
         </div>
 
-        {reportLoading ? (
-          <div
-            role="status"
-            aria-label="Loading quarterly leave usage"
-            className="flex min-h-0 flex-1 flex-col gap-2 p-5"
-          >
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-3/4" />
-          </div>
-        ) : reportError && report == null ? (
-          <EmptyState
-            variant="no-results"
-            message={messageFromApiError(
-              reportError,
-              'Unable to load quarterly leave usage. Please try again.',
-            )}
-            className="min-h-0 flex-1"
-          />
-        ) : (
-          <>
         <div className="grid shrink-0 grid-cols-2 gap-3 border-b border-border px-5 py-4 lg:grid-cols-4">
         <SummaryCard
           label="Total Employees"
@@ -447,7 +398,7 @@ export function QuarterlyLeaveSummary({
           valueClassName="text-status-approved"
         />
         <SummaryCard
-          label="Warning"
+          label="For Monitoring"
           value={summary.warning}
           valueClassName="text-status-pending-conversion"
         />
@@ -473,7 +424,7 @@ export function QuarterlyLeaveSummary({
             <EmptyState
               variant="no-results"
               message={
-                loadedRows === 0
+                yearRows.length === 0
                   ? 'No employees in this report.'
                   : 'No employees match the selected filters.'
               }
@@ -602,8 +553,6 @@ export function QuarterlyLeaveSummary({
             </table>
             </div>
           )}
-          </>
-        )}
       </section>
     </div>
   )
