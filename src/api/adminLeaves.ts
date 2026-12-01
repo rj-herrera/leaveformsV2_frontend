@@ -23,6 +23,8 @@ export type ListAdminLeavesParams = {
   status?: AdminLeavesListStatus
   code?: string
   group_id?: number
+  /** Calendar month `YYYY-MM` — leaves whose period overlaps this month. */
+  month?: string
   sort?: 'asc' | 'desc'
   per_page?: number
   page?: number

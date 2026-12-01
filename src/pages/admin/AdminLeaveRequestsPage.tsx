@@ -11,6 +11,7 @@ import { Button } from '../../components/ui/Button'
 import { ConfirmReasonModal } from '../../components/ui/ConfirmReasonModal'
 import { ClearFiltersButton } from '../../components/ui/EmptyState'
 import { FilterSelect } from '../../components/ui/FilterSelect'
+import { MonthYearPickerField } from '../../components/ui/form/MonthYearPickerField'
 import { ListTabButton } from '../../components/ui/ListTabButton'
 import { Pagination } from '../../components/ui/Pagination'
 import { TableBodySkeleton } from '../../components/ui/Skeleton'
@@ -96,6 +97,8 @@ type AdminListRow = {
   leaveType: string
   leaveTypeCode: string
   pendingValidation?: PendingValidationDisplay
+  startDate: string
+  endDate: string
   period: string
   duration: string
   filedOnDate: string
@@ -181,6 +184,8 @@ function toPendingValidationRow(
       ? fromType.code
       : (leave.leave_type?.code ?? ''),
     pendingValidation,
+    startDate: leave.start_date,
+    endDate: leave.end_date,
     period: formatLeavePeriod(leave.start_date, leave.end_date),
     duration: formatDurationDays(leave.duration),
     filedOnDate: conversion.created_at ?? '',
@@ -214,6 +219,8 @@ function toAdminAllRow(row: ApprovalInboxRow): AdminListRow {
       '—',
     leaveType: row.leave_type.name,
     leaveTypeCode: row.leave_type.code,
+    startDate: row.start_date,
+    endDate: row.end_date,
     period: formatLeavePeriod(row.start_date, row.end_date),
     duration: formatDurationDays(row.duration),
     filedOnDate: row.created_at ?? '',
@@ -270,6 +277,29 @@ function pendingRowMatchesLeaveTypeFilter(
   return item.leaveTypeCode === leaveTypeFilter
 }
 
+/** True when `[startDate, endDate]` overlaps calendar month `YYYY-MM`. */
+function leavePeriodOverlapsMonth(
+  startDate: string,
+  endDate: string,
+  monthYear: string,
+): boolean {
+  if (!monthYear) return true
+  const match = /^(\d{4})-(\d{2})$/.exec(monthYear)
+  if (!match) return true
+
+  const year = Number(match[1])
+  const monthIndex = Number(match[2]) - 1
+  const lastDay = new Date(year, monthIndex + 1, 0).getDate()
+  const monthStart = `${match[1]}-${match[2]}-01`
+  const monthEnd = `${match[1]}-${match[2]}-${String(lastDay).padStart(2, '0')}`
+
+  const start = startDate.slice(0, 10)
+  const end = endDate.slice(0, 10)
+  if (!start || !end) return false
+
+  return start <= monthEnd && end >= monthStart
+}
+
 function statusBadgeLabel(item: AdminListRow): string | undefined {
   return ADMIN_STATUS_LABELS[item.status]
 }
@@ -314,6 +344,7 @@ export function AdminLeaveRequestsPage() {
     useState<LeaveTypeFilter>('ALL')
   const [statusFilter, setStatusFilter] =
     useState<AdminAllStatusFilter>('ALL')
+  const [monthYear, setMonthYear] = useState('')
   const [sortKey, setSortKey] = useState<SortKey>('filedOn')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
 
@@ -403,6 +434,7 @@ export function AdminLeaveRequestsPage() {
         allGroupId != null && Number.isInteger(allGroupId) && allGroupId > 0
           ? allGroupId
           : undefined,
+      month: monthYear.length > 0 ? monthYear : undefined,
       sort: apiSort,
       page: allPage,
       per_page: pageSize,
@@ -412,6 +444,7 @@ export function AdminLeaveRequestsPage() {
       statusFilter,
       leaveTypeFilter,
       allGroupId,
+      monthYear,
       apiSort,
       allPage,
       pageSize,
@@ -443,7 +476,15 @@ export function AdminLeaveRequestsPage() {
       return
     }
     setAwaitingAllReset(true)
-  }, [tab, statusFilter, leaveTypeFilter, groupFilter, apiSort, debouncedSearch])
+  }, [
+    tab,
+    statusFilter,
+    leaveTypeFilter,
+    groupFilter,
+    monthYear,
+    apiSort,
+    debouncedSearch,
+  ])
 
   useEffect(() => {
     if (tab !== 'all') return
@@ -544,7 +585,8 @@ export function AdminLeaveRequestsPage() {
       return (
         matchesSearch &&
         matchesGroup &&
-        pendingRowMatchesLeaveTypeFilter(item, leaveTypeFilter)
+        pendingRowMatchesLeaveTypeFilter(item, leaveTypeFilter) &&
+        leavePeriodOverlapsMonth(item.startDate, item.endDate, monthYear)
       )
     })
 
@@ -562,6 +604,7 @@ export function AdminLeaveRequestsPage() {
     searchQuery,
     groupFilter,
     leaveTypeFilter,
+    monthYear,
     sortKey,
     sortDir,
   ])
@@ -570,6 +613,7 @@ export function AdminLeaveRequestsPage() {
     search,
     groupFilter,
     leaveTypeFilter,
+    monthYear,
     sortKey,
     sortDir,
   ].join('|')
@@ -630,6 +674,7 @@ export function AdminLeaveRequestsPage() {
     search.trim().length > 0 ||
     groupFilter !== 'ALL' ||
     leaveTypeFilter !== 'ALL' ||
+    monthYear.length > 0 ||
     (tab === 'all' && statusFilter !== 'ALL')
 
   function clearFilters() {
@@ -637,6 +682,7 @@ export function AdminLeaveRequestsPage() {
     setGroupFilter('ALL')
     setLeaveTypeFilter('ALL')
     setStatusFilter('ALL')
+    setMonthYear('')
   }
 
   function toggleSort(key: SortKey) {
@@ -654,6 +700,7 @@ export function AdminLeaveRequestsPage() {
     setLeaveTypeFilter('ALL')
     setGroupFilter('ALL')
     setStatusFilter('ALL')
+    setMonthYear('')
     setSearch('')
     setSearchParams(
       (prev) => {
@@ -798,6 +845,15 @@ export function AdminLeaveRequestsPage() {
                   onChange={setLeaveTypeFilter}
                   options={LEAVE_TYPE_FILTER_OPTIONS}
                   selectHeight="h-[2.125rem]"
+                />
+                <MonthYearPickerField
+                  label="Filter by month and year"
+                  value={monthYear}
+                  onChange={setMonthYear}
+                  emptyLabel="All Months"
+                  allowClear
+                  showLabel={false}
+                  controlHeight="h-[2.125rem]"
                 />
                 {tab === 'all' ? (
                   <FilterSelect

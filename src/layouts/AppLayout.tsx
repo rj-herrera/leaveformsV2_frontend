@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from '../components/Sidebar'
+import { WhatsNewModal } from '../components/whats-new/WhatsNewModal'
 import { TopHeader } from '../components/TopHeader'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import {
@@ -17,6 +18,7 @@ export function AppLayout() {
     readSidebarCollapsedPreference,
   )
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false)
 
   const sidebarCollapsed = isDesktop ? desktopCollapsed : false
 
@@ -27,6 +29,10 @@ export function AppLayout() {
   useEffect(() => {
     if (!isDesktop) setMobileSidebarOpen(false)
   }, [location.pathname, isDesktop])
+
+  const openWhatsNew = useCallback(() => {
+    setWhatsNewOpen(true)
+  }, [])
 
   function toggleSidebarCollapsed() {
     if (isDesktop) {
@@ -72,6 +78,7 @@ export function AppLayout() {
         <TopHeader
           sidebarCollapsed={isDesktop ? desktopCollapsed : !mobileSidebarOpen}
           onToggleSidebar={toggleSidebarCollapsed}
+          onOpenWhatsNew={openWhatsNew}
         />
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 md:p-6">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -79,6 +86,11 @@ export function AppLayout() {
           </div>
         </main>
       </div>
+
+      <WhatsNewModal
+        open={whatsNewOpen}
+        onClose={() => setWhatsNewOpen(false)}
+      />
     </div>
   )
 }

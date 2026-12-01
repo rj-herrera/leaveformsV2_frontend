@@ -119,6 +119,7 @@ export const swrKeys = {
       params?.status ?? null,
       params?.code ?? null,
       params?.group_id ?? null,
+      params?.month ?? null,
       params?.sort ?? null,
       params?.per_page ?? null,
       params?.page ?? null,
@@ -260,7 +261,7 @@ export function isAdminLeavesListKey(key: unknown): boolean {
   return (
     Array.isArray(key) &&
     key[0] === 'admin-leaves' &&
-    key.length === 8
+    key.length === 9
   )
 }
 
