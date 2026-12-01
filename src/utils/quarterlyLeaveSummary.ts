@@ -231,20 +231,28 @@ function daysInMonth(year: number, month: number): number {
   return new Date(year, month, 0).getDate()
 }
 
+export type SampleLeaveDatePart = {
+  /** Calendar day of the month, starting at 1. */
+  day: number
+  /** Half day. Session is set only when `half` is true. */
+  half: boolean
+  session?: 'AM' | 'PM'
+}
+
 /**
- * Sample calendar dates that add up to `days` for a month cell.
- * The same employee, year, and month always produce the same dates.
+ * Sample calendar days that add up to `days` for one month.
+ * The same employee, year, and month always produce the same days.
+ * `days` of 0 or less yields an empty list.
  */
-export function formatSampleLeaveDates(
+export function sampleLeaveDateParts(
   employeeId: string,
   year: number,
   month: number,
   days: number,
-): string {
+): SampleLeaveDatePart[] {
   const rounded = roundDays(days)
-  if (rounded <= 0) return 'No leave taken'
+  if (rounded <= 0) return []
 
-  const short = MONTH_SHORT[month - 1] ?? 'Month'
   const dim = daysInMonth(year, month)
   const seed = hashSeed(`${employeeId}|${year}|${month}`)
   const halves = Math.round(rounded * 2)
@@ -265,14 +273,22 @@ export function formatSampleLeaveDates(
   const extra = Math.max(0, dim - minWidth)
   let spare = extra - (extra === 0 ? 0 : seed % (extra + 1))
   let day = 1 + (extra === 0 ? 0 : seed % (extra + 1))
-  const labels: string[] = []
+  const parts: SampleLeaveDatePart[] = []
 
   spans.forEach((span, index) => {
     const start = Math.min(day, dim)
     const end = Math.min(dim, start + span.length - 1)
-    if (span.half) labels.push(`${short} ${start} (0.5)`)
-    else if (start === end) labels.push(`${short} ${start}`)
-    else labels.push(`${short} ${start}–${end}`)
+    for (let cursor = start; cursor <= end; cursor += 1) {
+      parts.push(
+        span.half
+          ? {
+              day: cursor,
+              half: true,
+              session: (seed + cursor) % 2 === 0 ? 'AM' : 'PM',
+            }
+          : { day: cursor, half: false },
+      )
+    }
     if (index < spans.length - 1) {
       const gapsLeft = spans.length - 1 - index
       const bonus =
@@ -282,5 +298,61 @@ export function formatSampleLeaveDates(
     }
   })
 
+  return parts
+}
+
+/**
+ * Hover label for the sample days. Contiguous full days stay a range.
+ * A half day keeps the `(0.5)` marker. Excel uses the part's AM or PM session.
+ */
+export function formatSampleLeaveDates(
+  employeeId: string,
+  year: number,
+  month: number,
+  days: number,
+): string {
+  const parts = sampleLeaveDateParts(employeeId, year, month, days)
+  if (parts.length === 0) return 'No leave taken'
+
+  const short = MONTH_SHORT[month - 1] ?? 'Month'
+  const labels: string[] = []
+  let index = 0
+  while (index < parts.length) {
+    const part = parts[index]
+    if (!part) break
+    if (part.half) {
+      labels.push(`${short} ${part.day} (0.5)`)
+      index += 1
+      continue
+    }
+    let end = part.day
+    let next = index + 1
+    while (
+      next < parts.length &&
+      parts[next] &&
+      !parts[next].half &&
+      parts[next].day === end + 1
+    ) {
+      end = parts[next].day
+      next += 1
+    }
+    if (part.day === end) labels.push(`${short} ${part.day}`)
+    else labels.push(`${short} ${part.day}–${end}`)
+    index = next
+  }
+
   return labels.join(', ')
+}
+
+/** Excel lists every day. A half day is marked `(AM)` or `(PM)`. */
+export function formatExcelSampleLeaveDates(
+  parts: readonly SampleLeaveDatePart[],
+): string {
+  return parts
+    .map((part) => {
+      const label = String(part.day).padStart(2, '0')
+      if (!part.half) return label
+      return `${label} (${part.session ?? 'AM'})`
+    })
+    .join(', ')
 }

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
 import { ApiError } from '../../api/axios-client'
 import { useAuth } from '../../auth/AuthContext'
@@ -10,7 +10,10 @@ import type {
   MonthlyAttendanceReport,
 } from '../../api/types'
 import { CalendarLeaveTooltip } from '../../components/leave/CalendarLeaveTooltip'
-import { QuarterlyLeaveSummary } from '../../components/reports/QuarterlyLeaveSummary'
+import {
+  QuarterlyLeaveSummary,
+  type QuarterlyExportReady,
+} from '../../components/reports/QuarterlyLeaveSummary'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ListTabButton } from '../../components/ui/ListTabButton'
@@ -172,6 +175,10 @@ export function MonthlyAttendanceReportPage({
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<string[]>([])
   const [actionNotice, setActionNotice] = useState('')
   const [exporting, setExporting] = useState(false)
+  const [quarterlyExporting, setQuarterlyExporting] = useState(false)
+  const [quarterlyHasRows, setQuarterlyHasRows] = useState(false)
+  const [quarterlyExportError, setQuarterlyExportError] = useState('')
+  const quarterlyDownloadRef = useRef<(() => Promise<void>) | null>(null)
   const [reportTab, setReportTab] = useState<ReportTab>('monthly')
   const [quarterlyPeriod, setQuarterlyPeriod] = useState<{
     year: number
@@ -190,6 +197,12 @@ export function MonthlyAttendanceReportPage({
     },
     [],
   )
+  const handleQuarterlyExportReady = useCallback((ready: QuarterlyExportReady) => {
+    quarterlyDownloadRef.current = ready.download
+    setQuarterlyHasRows((current) =>
+      current === ready.hasRows ? current : ready.hasRows,
+    )
+  }, [])
 
   const groupId =
     !isPresidentView &&
@@ -318,9 +331,27 @@ export function MonthlyAttendanceReportPage({
     }
   }
 
+  async function handleExportQuarterly() {
+    if (quarterlyExporting || !quarterlyHasRows) return
+    const download = quarterlyDownloadRef.current
+    if (!download) return
+    setQuarterlyExporting(true)
+    setQuarterlyExportError('')
+    try {
+      await download()
+    } catch {
+      setQuarterlyExportError(
+        'Unable to export the Excel file. Please try again.',
+      )
+    } finally {
+      setQuarterlyExporting(false)
+    }
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
-      <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex shrink-0 flex-col gap-2">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-h1 text-text-black">Leave Summary Report</h1>
         <div className="flex flex-wrap items-center gap-2">
           {reportTab === 'quarterly' ? (
@@ -336,8 +367,10 @@ export function MonthlyAttendanceReportPage({
             >
               <Button
                 variant="primary"
-                disabled
-                className="pointer-events-none"
+                disabled={!quarterlyHasRows}
+                loading={quarterlyExporting}
+                loadingText="Exporting…"
+                onClick={() => void handleExportQuarterly()}
               >
                 <Download className="size-4" aria-hidden="true" />
                 Export Quarterly Report
@@ -356,6 +389,12 @@ export function MonthlyAttendanceReportPage({
             </Button>
           )}
         </div>
+      </div>
+      {reportTab === 'quarterly' && quarterlyExportError ? (
+        <p role="status" className="text-body text-status-rejected">
+          {quarterlyExportError}
+        </p>
+      ) : null}
       </div>
 
       <div className="flex shrink-0 gap-6 border-b border-border">
@@ -466,6 +505,7 @@ export function MonthlyAttendanceReportPage({
         <QuarterlyLeaveSummary
           audience={!isTeam || canViewAllEmployees ? 'admin' : 'team'}
           onPeriodChange={handleQuarterlyPeriod}
+          onExportReady={handleQuarterlyExportReady}
         />
       ) : null}
     </div>

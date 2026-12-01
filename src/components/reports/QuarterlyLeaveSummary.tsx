@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { CalendarLeaveTooltip } from '../leave/CalendarLeaveTooltip'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
@@ -10,6 +10,7 @@ import {
   TABLE_CONTENT_SECTION,
 } from '../ui/tableLayout'
 import { APPROVALS_TABLE_ROW_HEIGHT_CLASS } from '../ui/tableStyles'
+import { downloadQuarterlyLeaveSummaryExcel } from '../../utils/exportQuarterlyLeaveSummaryExcel'
 import { compareEmployeeNumber } from '../../utils/sort'
 import {
   QUARTERLY_LEAVE_SUMMARY_GROUPS,
@@ -37,6 +38,11 @@ import {
 } from '../../utils/quarterlyLeaveSummary'
 
 type QuarterlyAudience = 'admin' | 'team'
+
+export type QuarterlyExportReady = {
+  hasRows: boolean
+  download: () => Promise<void>
+}
 type GroupFilter = 'ALL' | QuarterlyLeaveSummaryGroup
 type SortKey = 'number' | 'name' | 'total' | 'excess'
 
@@ -123,11 +129,14 @@ function SummaryCard({
 export function QuarterlyLeaveSummary({
   audience,
   onPeriodChange,
+  onExportReady,
 }: {
   /** `admin` is the full sample set. `team` is the demonstration subset. */
   audience: QuarterlyAudience
   /** Reports the year and quarter currently selected for export. */
   onPeriodChange?: (period: { year: number; quarter: CalendarQuarter }) => void
+  /** Reports whether the filtered rows can be exported, and how to download them. */
+  onExportReady?: (ready: QuarterlyExportReady) => void
 }) {
   const today = useMemo(() => reportingToday(), [])
   const scopedRecords = useMemo(() => recordsForAudience(audience), [audience])
@@ -151,6 +160,7 @@ export function QuarterlyLeaveSummary({
   useEffect(() => {
     onPeriodChange?.({ year, quarter })
   }, [onPeriodChange, quarter, year])
+
   const [groupFilter, setGroupFilter] = useState<GroupFilter>('ALL')
   const [usageFilter, setUsageFilter] = useState<LeaveUsageFilter>('all')
   const [sortKey, setSortKey] = useState<SortKey>('name')
@@ -220,6 +230,32 @@ export function QuarterlyLeaveSummary({
       return result * direction
     })
   }, [periodRows, sortDirection, sortKey, usageFilter])
+
+  useLayoutEffect(() => {
+    onExportReady?.({
+      hasRows: tableRows.length > 0,
+      download: () =>
+        downloadQuarterlyLeaveSummaryExcel({
+          rows: tableRows,
+          year,
+          quarter,
+          groupFilter,
+          leaveUsageFilter: usageFilter,
+          audience,
+          sampleData: true,
+          today,
+        }),
+    })
+  }, [
+    audience,
+    groupFilter,
+    onExportReady,
+    quarter,
+    tableRows,
+    today,
+    usageFilter,
+    year,
+  ])
 
   const monthNumbers = QUARTER_MONTHS[quarter]
   const quarterOptions = QUARTERS.map((item) => {
