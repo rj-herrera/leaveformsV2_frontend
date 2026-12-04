@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ClearFiltersButton } from '../../components/ui/EmptyState'
 import { FilterSelect } from '../../components/ui/FilterSelect'
@@ -11,6 +11,7 @@ import {
   BalanceCardSkeleton,
   TableBodySkeleton,
 } from '../../components/ui/Skeleton'
+import { SortableHeader } from '../../components/ui/SortableHeader'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import {
   TABLE_AVAILABLE_SLOT,
@@ -42,7 +43,7 @@ import { useLeaveLwop } from '../../hooks/api/useLeaveLwop'
 import { useMyBalances } from '../../hooks/api/useMyBalances'
 import { useMyLeaves } from '../../hooks/api/useMyLeaves'
 import { useContentSizedTableRefs } from '../../hooks/useContentSizedTableRefs'
-import { usePagination } from '../../hooks/usePagination'
+import type { LeaveStatus } from '../../api/types'
 import {
   formatDurationDays,
   formatLeavePeriod,
@@ -50,9 +51,47 @@ import {
   formatShortDate,
   mapApiLeaveStatusToUi,
 } from '../../utils/leaveDisplay'
+import {
+  LEAVE_TYPE_FILTER_OPTIONS,
+  type LeaveTypeFilter,
+} from '../../utils/leaveFiling'
 
-type LeaveTypeFilter = 'ALL' | string
-type FiledOnSort = 'desc' | 'asc'
+type LeaveListSortKey = 'filed' | 'period'
+type SortDir = 'asc' | 'desc'
+
+const PAGE_SIZE_DEBOUNCE_MS = 150
+
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value)
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebounced(value), delayMs)
+    return () => window.clearTimeout(id)
+  }, [value, delayMs])
+
+  return debounced
+}
+
+function toApiLeaveStatus(filter: StatusFilter): LeaveStatus | undefined {
+  switch (filter) {
+    case 'PENDING':
+      return 'pending_approval'
+    case 'PENDING_CONVERSION':
+      return 'pending_conversion'
+    case 'APPROVED':
+      return 'confirmed'
+    case 'CONVERTED':
+      return 'converted_to_sl'
+    case 'CONVERTED_EL':
+      return 'converted_to_el'
+    case 'REJECTED':
+      return 'rejected'
+    case 'CANCELLED':
+      return 'cancelled'
+    default:
+      return undefined
+  }
+}
 
 const SELECTABLE_LEAVE_OPTIONS = (
   ['emergency', 'ptb'] as const
@@ -75,18 +114,14 @@ export function DashboardPage() {
     sectionHeaderRef,
     paginationRef,
     tableAreaRef,
-    pageSize,
+    pageSize: measuredPageSize,
   } = useContentSizedTableRefs()
+  const pageSize = useDebouncedValue(measuredPageSize, PAGE_SIZE_DEBOUNCE_MS)
+  const prevPageSizeRef = useRef<number | null>(null)
 
   const { data: balances, isLoading: balancesLoading } = useMyBalances()
   const { data: lwopSummary, isLoading: lwopLoading } = useLeaveLwop()
   const showBalanceSkeleton = balancesLoading
-
-  // Max API page size; filter/sort/paginate client-side for this slice.
-  const { data: leavesPage, isLoading: leavesLoading } = useMyLeaves({
-    per_page: 50,
-  })
-  const showTableSkeleton = leavesLoading
 
   const vlBalance = useMemo(
     () => balances?.find((b) => b.code.toUpperCase() === 'VL'),
@@ -110,32 +145,77 @@ export function DashboardPage() {
     useState<SelectableLeaveType | null>(null)
   const [leaveTypeFilter, setLeaveTypeFilter] = useState<LeaveTypeFilter>('ALL')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL')
-  const [filedOnSort, setFiledOnSort] = useState<FiledOnSort>('desc')
-
-  const leaveRequests = leavesPage?.data ?? []
+  const [sortKey, setSortKey] = useState<LeaveListSortKey>('filed')
+  const [sortDir, setSortDir] = useState<SortDir>('desc')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [awaitingListReset, setAwaitingListReset] = useState(false)
+  const skipListResetSkeleton = useRef(true)
 
   const selectedLeaveTheme = selectedLeaveType
     ? SELECTABLE_LEAVE_THEMES[selectedLeaveType]
     : SELECTABLE_LEAVE_DEFAULT
 
-  const leaveTypeFilterOptions = useMemo(() => {
-    const types = Array.from(
-      new Set(leaveRequests.map((request) => request.leave_type.name)),
-    ).sort((a, b) => a.localeCompare(b))
+  useEffect(() => {
+    setCurrentPage(1)
+    if (skipListResetSkeleton.current) {
+      skipListResetSkeleton.current = false
+      return
+    }
+    setAwaitingListReset(true)
+  }, [leaveTypeFilter, statusFilter, sortKey, sortDir])
 
-    return [
-      { value: 'ALL' as const, label: 'All leave types' },
-      ...types.map((type) => {
-        const request = leaveRequests.find(
-          (item) => item.leave_type.name === type,
-        )
-        return {
-          value: type,
-          label: request ? formatLeaveTypeName(request.leave_type) : type,
-        }
-      }),
-    ]
-  }, [leaveRequests])
+  useEffect(() => {
+    const previous = prevPageSizeRef.current
+    prevPageSizeRef.current = pageSize
+    if (previous == null || previous === pageSize) return
+
+    setCurrentPage((page) => {
+      const firstVisibleIndex = (page - 1) * previous
+      return Math.max(1, Math.floor(firstVisibleIndex / pageSize) + 1)
+    })
+  }, [pageSize])
+
+  const listParams = useMemo(
+    () => ({
+      status: toApiLeaveStatus(statusFilter),
+      code: leaveTypeFilter === 'ALL' ? undefined : leaveTypeFilter,
+      sort: sortDir,
+      sort_by: sortKey,
+      page: currentPage,
+      per_page: pageSize,
+    }),
+    [statusFilter, leaveTypeFilter, sortKey, sortDir, currentPage, pageSize],
+  )
+
+  const {
+    data: leavesPage,
+    error: leavesError,
+    isLoading: leavesLoading,
+    isValidating: leavesValidating,
+  } = useMyLeaves(listParams)
+
+  useEffect(() => {
+    if (!awaitingListReset) return
+    if (!leavesValidating) {
+      setAwaitingListReset(false)
+    }
+  }, [awaitingListReset, leavesValidating, leavesPage, leavesError])
+
+  const leaveRequests = awaitingListReset ? [] : (leavesPage?.data ?? [])
+  const totalItems = awaitingListReset ? 0 : (leavesPage?.meta?.total ?? 0)
+  const totalPages = awaitingListReset
+    ? 1
+    : Math.max(1, leavesPage?.meta?.last_page ?? 1)
+
+  useEffect(() => {
+    if (awaitingListReset) return
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages)
+    }
+  }, [awaitingListReset, currentPage, totalPages])
+
+  const showTableSkeleton =
+    (leavesLoading && !leavesPage) || awaitingListReset
 
   const selectedOption = selectedLeaveType
     ? SELECTABLE_LEAVE_OPTIONS.find((option) => option.id === selectedLeaveType)
@@ -156,38 +236,21 @@ export function DashboardPage() {
         ? ptbBalance?.reserved
         : undefined
 
-  const filteredRequests = useMemo(() => {
-    return leaveRequests
-      .filter((request) => {
-        const uiStatus = mapApiLeaveStatusToUi(request.status)
-        const matchesType =
-          leaveTypeFilter === 'ALL' ||
-          request.leave_type.name === leaveTypeFilter
-        const matchesStatus =
-          statusFilter === 'ALL' || uiStatus === statusFilter
-        return matchesType && matchesStatus
-      })
-      .sort((a, b) => {
-        const aFiled = a.created_at ?? a.start_date
-        const bFiled = b.created_at ?? b.start_date
-        const diff = new Date(aFiled).getTime() - new Date(bFiled).getTime()
-        return filedOnSort === 'asc' ? diff : -diff
-      })
-  }, [leaveRequests, leaveTypeFilter, statusFilter, filedOnSort])
-
-  const { currentPage, setCurrentPage, totalPages, paginatedItems } =
-    usePagination(
-      filteredRequests,
-      pageSize,
-      `employee-${leaveTypeFilter}-${statusFilter}-${filedOnSort}`,
-    )
-
   const hasActiveFilters =
     leaveTypeFilter !== 'ALL' || statusFilter !== 'ALL'
 
   function clearFilters() {
     setLeaveTypeFilter('ALL')
     setStatusFilter('ALL')
+  }
+
+  function toggleSort(key: LeaveListSortKey) {
+    if (sortKey === key) {
+      setSortDir((dir) => (dir === 'desc' ? 'asc' : 'desc'))
+      return
+    }
+    setSortKey(key)
+    setSortDir('desc')
   }
 
   function handleSelectLeaveType(type: SelectableLeaveType) {
@@ -344,7 +407,7 @@ export function DashboardPage() {
                 label="Filter by leave type"
                 value={leaveTypeFilter}
                 onChange={setLeaveTypeFilter}
-                options={leaveTypeFilterOptions}
+                options={LEAVE_TYPE_FILTER_OPTIONS}
               />
               <FilterSelect
                 label="Filter by status"
@@ -371,28 +434,20 @@ export function DashboardPage() {
                     Leave Type
                   </th>
                   <th className="px-5 py-3 font-bold uppercase tracking-wide">
-                    <div className="flex items-center gap-1.5">
-                      <span>Filed On</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFiledOnSort((sort) =>
-                            sort === 'desc' ? 'asc' : 'desc',
-                          )
-                        }
-                        className="inline-flex rounded p-0.5 text-text-gray transition-colors hover:bg-background hover:text-text-black"
-                        aria-label={`Sort filed date ${filedOnSort === 'desc' ? 'ascending' : 'descending'}`}
-                      >
-                        {filedOnSort === 'desc' ? (
-                          <ArrowDown className="size-3.5" aria-hidden="true" />
-                        ) : (
-                          <ArrowUp className="size-3.5" aria-hidden="true" />
-                        )}
-                      </button>
-                    </div>
+                    <SortableHeader
+                      label="Filed On"
+                      active={sortKey === 'filed'}
+                      direction={sortDir}
+                      onToggle={() => toggleSort('filed')}
+                    />
                   </th>
                   <th className="px-5 py-3 font-bold uppercase tracking-wide">
-                    Leave Period
+                    <SortableHeader
+                      label="Leave Period"
+                      active={sortKey === 'period'}
+                      direction={sortDir}
+                      onToggle={() => toggleSort('period')}
+                    />
                   </th>
                   <th className="px-5 py-3 font-bold uppercase tracking-wide">
                     Duration
@@ -408,7 +463,7 @@ export function DashboardPage() {
               <tbody>
                 {showTableSkeleton ? (
                   <TableBodySkeleton rows={pageSize} cols={6} />
-                ) : paginatedItems.length === 0 ? (
+                ) : leaveRequests.length === 0 ? (
                   <TableEmptyRow
                     colSpan={6}
                     pageSize={pageSize}
@@ -421,7 +476,7 @@ export function DashboardPage() {
                     }
                   />
                 ) : (
-                  paginatedItems.map((request) => {
+                  leaveRequests.map((request) => {
                     const uiStatus = mapApiLeaveStatusToUi(request.status)
                     const filedOn = request.created_at
                       ? formatShortDate(request.created_at.slice(0, 10))
@@ -469,7 +524,7 @@ export function DashboardPage() {
               <Pagination
                 currentPage={currentPage}
                 totalPages={totalPages}
-                totalItems={filteredRequests.length}
+                totalItems={totalItems}
                 pageSize={pageSize}
                 onPageChange={setCurrentPage}
               />

@@ -504,6 +504,7 @@ export function MonthlyAttendanceReportPage({
       {reportTab === 'quarterly' ? (
         <QuarterlyLeaveSummary
           audience={isTeam ? 'team' : 'admin'}
+          hideGroupFilter={isPresidentView}
           onPeriodChange={handleQuarterlyPeriod}
           onExportReady={handleQuarterlyExportReady}
         />

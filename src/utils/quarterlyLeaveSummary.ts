@@ -396,6 +396,32 @@ export function sampleLeaveDateParts(
   return parts
 }
 
+/** Excel lists every recorded day. A half day is marked `(AM)` or `(PM)`. */
+export function formatExcelLeaveDates(
+  dates: readonly QuarterlyLeaveDateEntry[],
+): string {
+  return [...dates]
+    .map((entry) => ({ entry, day: parseIsoDate(entry.date) }))
+    .filter(
+      (item): item is { entry: QuarterlyLeaveDateEntry; day: CalendarDay } =>
+        item.day != null,
+    )
+    .sort((left, right) => {
+      const byDate = left.entry.date.localeCompare(right.entry.date)
+      if (byDate !== 0) return byDate
+      const rank = (half: QuarterlyLeaveDateEntry['half']) =>
+        half === 'am' ? 1 : half === 'pm' ? 2 : 0
+      return rank(left.entry.half) - rank(right.entry.half)
+    })
+    .map(({ entry, day }) => {
+      const label = String(day.day).padStart(2, '0')
+      if (entry.half === 'am') return `${label} (AM)`
+      if (entry.half === 'pm') return `${label} (PM)`
+      return label
+    })
+    .join(', ')
+}
+
 /** Excel lists every day. A half day is marked `(AM)` or `(PM)`. */
 export function formatExcelSampleLeaveDates(
   parts: readonly SampleLeaveDatePart[],

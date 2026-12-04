@@ -26,6 +26,8 @@ export type ListAdminLeavesParams = {
   /** Calendar month `YYYY-MM` — leaves whose period overlaps this month. */
   month?: string
   sort?: 'asc' | 'desc'
+  /** `filed` orders by date filed. `period` orders by leave start, then end. */
+  sort_by?: 'filed' | 'period'
   per_page?: number
   page?: number
 }

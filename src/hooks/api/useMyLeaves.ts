@@ -7,5 +7,7 @@ import { swrKeys } from './swrKeys'
 
 /** Page → hook → `api/leaves` for GET /leaves. */
 export function useMyLeaves(params?: ListMyLeavesParams) {
-  return useSWR(swrKeys.leaves(params), () => listMyLeaves(params))
+  return useSWR(swrKeys.leaves(params), () => listMyLeaves(params), {
+    keepPreviousData: true,
+  })
 }

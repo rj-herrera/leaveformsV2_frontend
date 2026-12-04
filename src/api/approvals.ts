@@ -24,6 +24,8 @@ export type ListApprovalsParams = {
   /** Must be a `GET /me` `role.pic_groups[].id`. */
   group_id?: number
   sort?: 'asc' | 'desc'
+  /** `filed` orders by date filed. `period` orders by leave start, then end. */
+  sort_by?: 'filed' | 'period'
   per_page?: number
   page?: number
 }

@@ -65,6 +65,12 @@ function appendLeaveFields(
 
 export type ListMyLeavesParams = {
   status?: LeaveStatus
+  /** Leave type code, for example `VL`. */
+  code?: string
+  /** Direction. Defaults to newest or latest period first. */
+  sort?: 'asc' | 'desc'
+  /** `filed` orders by date filed. `period` orders by leave start, then end. */
+  sort_by?: 'filed' | 'period'
   per_page?: number
   page?: number
 }

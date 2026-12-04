@@ -436,6 +436,9 @@ export function AdminLeaveRequestsPage() {
           : undefined,
       month: monthYear.length > 0 ? monthYear : undefined,
       sort: apiSort,
+      sort_by: (sortKey === 'period' ? 'period' : 'filed') as
+        | 'filed'
+        | 'period',
       page: allPage,
       per_page: pageSize,
     }),
@@ -446,6 +449,7 @@ export function AdminLeaveRequestsPage() {
       allGroupId,
       monthYear,
       apiSort,
+      sortKey,
       allPage,
       pageSize,
     ],
@@ -462,7 +466,7 @@ export function AdminLeaveRequestsPage() {
 
   useEffect(() => {
     if (tab !== 'all') return
-    if (sortKey !== 'filedOn') {
+    if (sortKey === 'employeeNumber') {
       setSortKey('filedOn')
       setSortDir('desc')
     }
@@ -483,6 +487,7 @@ export function AdminLeaveRequestsPage() {
     groupFilter,
     monthYear,
     apiSort,
+    sortKey,
     debouncedSearch,
   ])
 
@@ -595,7 +600,8 @@ export function AdminLeaveRequestsPage() {
         sortKey === 'filedOn'
           ? a.filedOnDate.localeCompare(b.filedOnDate)
           : sortKey === 'period'
-            ? a.period.localeCompare(b.period)
+            ? a.startDate.localeCompare(b.startDate) ||
+              a.endDate.localeCompare(b.endDate)
             : compareEmployeeNumber(a.employeeNumber, b.employeeNumber)
       return sortDir === 'asc' ? cmp : -cmp
     })
@@ -686,7 +692,7 @@ export function AdminLeaveRequestsPage() {
   }
 
   function toggleSort(key: SortKey) {
-    if (tab === 'all' && key !== 'filedOn') return
+    if (tab === 'all' && key === 'employeeNumber') return
 
     if (sortKey === key) {
       setSortDir((dir) => (dir === 'desc' ? 'asc' : 'desc'))
@@ -920,16 +926,12 @@ export function AdminLeaveRequestsPage() {
                     Leave Type
                   </th>
                   <th className="px-5 py-3 font-bold uppercase tracking-wide">
-                    {tab === 'pending' ? (
-                      <SortableHeader
-                        label="Leave Period"
-                        active={sortKey === 'period'}
-                        direction={sortDir}
-                        onToggle={() => toggleSort('period')}
-                      />
-                    ) : (
-                      'Leave Period'
-                    )}
+                    <SortableHeader
+                      label="Leave Period"
+                      active={sortKey === 'period'}
+                      direction={sortDir}
+                      onToggle={() => toggleSort('period')}
+                    />
                   </th>
                   <th className="px-5 py-3 font-bold uppercase tracking-wide">
                     Duration

@@ -64,6 +64,8 @@ type ApprovalRowView = {
   groupId: number | null
   groupLabel: string
   leaveType: string
+  startDate: string
+  endDate: string
   period: string
   duration: string
   filedOnDate: string
@@ -106,6 +108,8 @@ function toApprovalRowView(row: ApprovalInboxRow): ApprovalRowView {
       employee?.group?.name?.trim() ||
       '—',
     leaveType: row.leave_type.name,
+    startDate: row.start_date,
+    endDate: row.end_date,
     period: formatLeavePeriod(row.start_date, row.end_date),
     duration: formatDurationDays(row.duration),
     filedOnDate: row.created_at ?? '',
@@ -160,7 +164,8 @@ function sortRows(
       sortKey === 'filedOn'
         ? a.filedOnDate.localeCompare(b.filedOnDate)
         : sortKey === 'period'
-          ? a.period.localeCompare(b.period)
+          ? a.startDate.localeCompare(b.startDate) ||
+            a.endDate.localeCompare(b.endDate)
           : compareEmployeeNumber(a.employeeNumber, b.employeeNumber)
     return sortDir === 'asc' ? cmp : -cmp
   })
@@ -210,7 +215,6 @@ export function LeaveApprovalsPage() {
     isLoading: pendingLoading,
   } = usePendingApprovals()
 
-  /** All tab: API sorts by created_at only (Date Filed). */
   const apiSort = sortDir
 
   const allGroupId = groupFilter !== 'ALL' ? Number(groupFilter) : undefined
@@ -224,10 +228,21 @@ export function LeaveApprovalsPage() {
           ? allGroupId
           : undefined,
       sort: apiSort,
+      sort_by: (sortKey === 'period' ? 'period' : 'filed') as
+        | 'filed'
+        | 'period',
       page: allPage,
       per_page: pageSize,
     }),
-    [debouncedSearch, statusFilter, allGroupId, apiSort, allPage, pageSize],
+    [
+      debouncedSearch,
+      statusFilter,
+      allGroupId,
+      apiSort,
+      sortKey,
+      allPage,
+      pageSize,
+    ],
   )
 
   const {
@@ -237,10 +252,9 @@ export function LeaveApprovalsPage() {
     isValidating: allValidating,
   } = useApprovals(tab === 'all' ? allListParams : null)
 
-  // All tab: only Date Filed is sortable — drop column-local sort keys from Pending.
   useEffect(() => {
     if (tab !== 'all') return
-    if (sortKey !== 'filedOn') {
+    if (sortKey === 'employeeNumber') {
       setSortKey('filedOn')
       setSortDir('desc')
     }
@@ -255,7 +269,7 @@ export function LeaveApprovalsPage() {
       return
     }
     setAwaitingAllReset(true)
-  }, [tab, statusFilter, apiSort, groupFilter, debouncedSearch])
+  }, [tab, statusFilter, apiSort, sortKey, groupFilter, debouncedSearch])
 
   // All tab: page-size change — keep approximate scroll position.
   useEffect(() => {
@@ -356,8 +370,7 @@ export function LeaveApprovalsPage() {
   }
 
   function toggleSort(key: SortKey) {
-    // All tab: only Date Filed (server sort). Other columns are Pending-only.
-    if (tab === 'all' && key !== 'filedOn') return
+    if (tab === 'all' && key === 'employeeNumber') return
 
     if (sortKey === key) {
       setSortDir((dir) => (dir === 'desc' ? 'asc' : 'desc'))
@@ -522,16 +535,12 @@ export function LeaveApprovalsPage() {
                     Leave Type
                   </th>
                   <th className="px-5 py-3 font-bold uppercase tracking-wide">
-                    {tab === 'pending' ? (
-                      <SortableHeader
-                        label="Leave Period"
-                        active={sortKey === 'period'}
-                        direction={sortDir}
-                        onToggle={() => toggleSort('period')}
-                      />
-                    ) : (
-                      'Leave Period'
-                    )}
+                    <SortableHeader
+                      label="Leave Period"
+                      active={sortKey === 'period'}
+                      direction={sortDir}
+                      onToggle={() => toggleSort('period')}
+                    />
                   </th>
                   <th className="px-5 py-3 font-bold uppercase tracking-wide">
                     Duration

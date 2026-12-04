@@ -32,6 +32,9 @@ export const swrKeys = {
     [
       'leaves',
       params?.status ?? null,
+      params?.code ?? null,
+      params?.sort ?? null,
+      params?.sort_by ?? null,
       params?.per_page ?? null,
       params?.page ?? null,
     ] as const,
@@ -92,6 +95,7 @@ export const swrKeys = {
       params?.code ?? null,
       params?.group_id ?? null,
       params?.sort ?? null,
+      params?.sort_by ?? null,
       params?.per_page ?? null,
       params?.page ?? null,
     ] as const,
@@ -121,6 +125,7 @@ export const swrKeys = {
       params?.group_id ?? null,
       params?.month ?? null,
       params?.sort ?? null,
+      params?.sort_by ?? null,
       params?.per_page ?? null,
       params?.page ?? null,
     ] as const,
@@ -235,7 +240,7 @@ export const swrKeys = {
 }
 
 /**
- * True for list keys `['leaves', status, per_page, page]`.
+ * True for list keys `['leaves', status, code, sort, sort_by, per_page, page]`.
  * False for detail keys `['leaves', id]` — important so mutate(undefined)
  * does not wipe an open leave detail cache.
  */
@@ -243,16 +248,16 @@ export function isLeaveListKey(key: unknown): boolean {
   return (
     Array.isArray(key) &&
     key[0] === 'leaves' &&
-    key.length === 4
+    key.length === 7
   )
 }
 
-/** True for paginated All Approvals keys `['approvals', q, status, code, group_id, sort, per_page, page]`. */
+/** True for paginated All Approvals keys `['approvals', q, status, code, group_id, sort, sort_by, per_page, page]`. */
 export function isApprovalsListKey(key: unknown): boolean {
   return (
     Array.isArray(key) &&
     key[0] === 'approvals' &&
-    key.length === 8
+    key.length === 9
   )
 }
 
@@ -261,7 +266,7 @@ export function isAdminLeavesListKey(key: unknown): boolean {
   return (
     Array.isArray(key) &&
     key[0] === 'admin-leaves' &&
-    key.length === 9
+    key.length === 10
   )
 }
 

@@ -4,6 +4,7 @@ import {
   LEAVE_USAGE_FILTERS,
   QUARTER_MONTHS,
   QUARTERLY_LEAVE_LIMIT,
+  formatExcelLeaveDates,
   formatExcelSampleLeaveDates,
   getLeaveUsageStatus,
   isQuarterAvailable,
@@ -15,6 +16,7 @@ import {
   type CalendarQuarter,
   type LeaveUsageFilter,
   type LeaveUsageStatus,
+  type QuarterlyLeaveDateEntry,
   type ReportingDate,
 } from './quarterlyLeaveSummary'
 
@@ -98,6 +100,8 @@ export type QuarterlyLeaveExportRow = {
   employeeName: string
   group: string
   monthlyLeaveUsage: Readonly<Record<number, number>>
+  /** Recorded dates by calendar month. Omitted rows use sample dates. */
+  leaveDates?: Readonly<Record<number, readonly QuarterlyLeaveDateEntry[]>>
 }
 
 export type QuarterlyLeaveExportRequest = {
@@ -110,7 +114,8 @@ export type QuarterlyLeaveExportRequest = {
   leaveUsageFilter: LeaveUsageFilter
   /** Audience already applied to `rows`. Recorded on the workbook. */
   audience: 'admin' | 'team'
-  sampleData: true
+  /** Sample workbooks add `_SAMPLE` and describe the dates as illustrative. */
+  sampleData: boolean
   /** Reporting date used for future months. Defaults to today in Manila. */
   today?: ReportingDate
 }
@@ -351,6 +356,10 @@ function dateList(
   days: number | null,
 ): string {
   if (days === null || days <= 0) return EM_DASH
+  if (row.leaveDates) {
+    const recorded = formatExcelLeaveDates(row.leaveDates[month] ?? [])
+    return recorded.length > 0 ? recorded : EM_DASH
+  }
   const parts = sampleLeaveDateParts(row.employeeId, year, month, days)
   if (parts.length === 0) return EM_DASH
   return formatExcelSampleLeaveDates(parts)
@@ -718,13 +727,14 @@ export async function buildQuarterlyLeaveSummaryWorkbook(
   const workbook = await loadWorkbook()
   workbook.creator = 'Leave Forms'
   workbook.created = new Date()
-  workbook.subject =
-    input.audience === 'admin'
+  workbook.subject = input.sampleData
+    ? input.audience === 'admin'
       ? 'Quarterly leave summary for all sample employees'
       : 'Quarterly leave summary for the team sample'
+    : 'Quarterly vacation leave usage'
   workbook.description = input.sampleData
     ? 'Sample quarterly leave summary. Dates are illustrative.'
-    : ''
+    : 'Vacation leave days and dates for the selected quarter.'
   workbook.calcProperties.fullCalcOnLoad = true
 
   const used = new Set<string>()
